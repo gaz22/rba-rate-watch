@@ -109,3 +109,80 @@ def test_mortgage_impact_invalid_balance() -> None:
     )
 
     assert response.status_code == 400
+    
+def test_root() -> None:
+    response = client.get("/")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert (
+        data["name"]
+        == "RBA Mortgage Rate Watch"
+    )
+
+    assert data["status"] == "ok"
+    assert data["model_version"] == "v0.5"
+
+    assert (
+        data["endpoints"]["data_status"]
+        == "/data-status"
+    )
+
+
+def test_data_status() -> None:
+    response = client.get(
+        "/data-status"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] in {
+        "ok",
+        "stale",
+        "degraded",
+    }
+
+    assert (
+        data["model_version"]
+        == "v0.5"
+    )
+
+    assert "rba" in data
+    assert "market" in data
+    assert "labour" in data
+    assert "models" in data
+
+    assert len(
+        data["models"]
+    ) == 2
+
+    assert all(
+        "available" in model
+        for model in data["models"]
+    )
+
+
+def test_not_found() -> None:
+    response = client.get(
+        "/this-route-does-not-exist"
+    )
+
+    assert response.status_code == 404
+
+    data = response.json()
+
+    assert (
+        data["detail"]
+        == "Route not found."
+    )
+
+    assert (
+        data["path"]
+        == "/this-route-does-not-exist"
+    )
+
+    assert data["docs"] == "/docs"
