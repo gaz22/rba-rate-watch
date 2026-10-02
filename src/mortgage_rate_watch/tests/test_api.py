@@ -2,9 +2,102 @@ from fastapi.testclient import TestClient
 
 from mortgage_rate_watch.api.app import app
 
+from datetime import date
+
+import pytest
+
+from mortgage_rate_watch.api.app import (
+    validate_live_forecast_freshness,
+)
+
+from fastapi import HTTPException
 
 client = TestClient(app)
 
+def test_historical_forecast_ignores_current_freshness() -> None:
+    validate_live_forecast_freshness(
+        decision_date=date(
+            2022, 5, 3
+        ),
+        forecast_date=date(
+            2022, 4, 26
+        ),
+        market_date=date(
+            2022, 1, 1
+        ),
+        labour_release_date=date(
+            2022, 1, 1
+        ),
+    )
+
+
+def test_live_forecast_accepts_fresh_data(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "mortgage_rate_watch.api.app."
+        "get_sydney_today",
+        lambda: date(
+            2026, 11, 1
+        ),
+    )
+
+    validate_live_forecast_freshness(
+        decision_date=date(
+            2026, 11, 3
+        ),
+        forecast_date=date(
+            2026, 11, 2
+        ),
+        market_date=date(
+            2026, 10, 30
+        ),
+        labour_release_date=date(
+            2026, 10, 15
+        ),
+    )
+
+
+def test_live_forecast_rejects_stale_market(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "mortgage_rate_watch.api.app."
+        "get_sydney_today",
+        lambda: date(
+            2026, 11, 1
+        ),
+    )
+
+    with pytest.raises(
+        HTTPException
+    ) as exc_info:
+        validate_live_forecast_freshness(
+            decision_date=date(
+                2026, 11, 3
+            ),
+            forecast_date=date(
+                2026, 11, 2
+            ),
+            market_date=date(
+                2026, 10, 10
+            ),
+            labour_release_date=date(
+                2026, 10, 15
+            ),
+        )
+
+    assert (
+        exc_info.value.status_code
+        == 503
+    )
+
+    assert (
+        exc_info.value.detail[
+            "stale_sources"
+        ][0]["source"]
+        == "market"
+    )
 
 def test_health() -> None:
     response = client.get("/health")

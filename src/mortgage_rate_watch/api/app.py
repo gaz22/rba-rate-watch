@@ -384,6 +384,95 @@ def build_data_status() -> DataStatusResponse:
         models=models,
     )
 
+def get_sydney_today() -> date:
+    return datetime.now(
+        ZoneInfo("Australia/Sydney")
+    ).date()
+
+
+def validate_live_forecast_freshness(
+    *,
+    decision_date: date,
+    forecast_date: date,
+    market_date: date,
+    labour_release_date: date,
+) -> None:
+    today = get_sydney_today()
+
+    # Historical forecasts are intentionally allowed.
+    if decision_date < today:
+        return
+
+    market_age_days = (
+        forecast_date
+        - market_date
+    ).days
+
+    labour_age_days = (
+        forecast_date
+        - labour_release_date
+    ).days
+
+    stale_sources = []
+
+    if (
+        market_age_days
+        > MARKET_MAX_AGE_DAYS
+    ):
+        stale_sources.append(
+            {
+                "source": "market",
+                "latest_date": (
+                    market_date.isoformat()
+                ),
+                "age_days": (
+                    market_age_days
+                ),
+                "max_age_days": (
+                    MARKET_MAX_AGE_DAYS
+                ),
+            }
+        )
+
+    if (
+        labour_age_days
+        > LABOUR_MAX_AGE_DAYS
+    ):
+        stale_sources.append(
+            {
+                "source": "labour",
+                "latest_date": (
+                    labour_release_date.isoformat()
+                ),
+                "age_days": (
+                    labour_age_days
+                ),
+                "max_age_days": (
+                    LABOUR_MAX_AGE_DAYS
+                ),
+            }
+        )
+
+    if stale_sources:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": (
+                    "Live forecast unavailable "
+                    "because required input "
+                    "data is stale."
+                ),
+                "decision_date": (
+                    decision_date.isoformat()
+                ),
+                "forecast_date": (
+                    forecast_date.isoformat()
+                ),
+                "stale_sources": (
+                    stale_sources
+                ),
+            },
+        )
 
 # ============================================================
 # ROOT
@@ -562,54 +651,77 @@ def forecast(
         ) from exc
 
     row = result.iloc[0]
+    
+    result_forecast_date = (
+        pd.Timestamp(
+            row["forecast_date"]
+        ).date()
+    )
 
-    return ForecastResponse(
-        decision_date=row[
-            "decision_date"
-        ],
-        forecast_date=row[
-            "forecast_date"
-        ],
-        horizon_days=int(
-            row[
-                "horizon_days"
-            ]
-        ),
-        prediction=row[
-            "prediction"
-        ],
-        p_cut=float(
-            row["p_cut"]
-        ),
-        p_hold=float(
-            row["p_hold"]
-        ),
-        p_hike=float(
-            row["p_hike"]
-        ),
-        cash_rate=float(
-            row["cash_rate"]
-        ),
-        market_date=pd.Timestamp(
+    result_market_date = (
+        pd.Timestamp(
             row["market_date"]
-        ).date(),
-        bank_bill_90d_pct=float(
-            row[
-                "bank_bill_90d_pct"
-            ]
+        ).date()
+    )
+
+    result_labour_release_date = (
+        pd.Timestamp(
+            row["labour_release_date"]
+        ).date()
+    )
+
+    validate_live_forecast_freshness(
+        decision_date=decision_date,
+        forecast_date=(
+            result_forecast_date
+        ),
+        market_date=(
+            result_market_date
         ),
         labour_release_date=(
-            pd.Timestamp(
-                row[
-                    "labour_release_date"
-                ]
-            ).date()
-        ),
-        labour_reference_period=(
-            pd.Timestamp(
-                row[
-                    "labour_reference_period"
-                ]
-            ).date()
+            result_labour_release_date
         ),
     )
+
+    return ForecastResponse(
+    decision_date=row[
+        "decision_date"
+    ],
+    forecast_date=(
+        result_forecast_date
+    ),
+    horizon_days=int(
+        row["horizon_days"]
+    ),
+    prediction=row[
+        "prediction"
+    ],
+    p_cut=float(
+        row["p_cut"]
+    ),
+    p_hold=float(
+        row["p_hold"]
+    ),
+    p_hike=float(
+        row["p_hike"]
+    ),
+    cash_rate=float(
+        row["cash_rate"]
+    ),
+    market_date=(
+        result_market_date
+    ),
+    bank_bill_90d_pct=float(
+        row["bank_bill_90d_pct"]
+    ),
+    labour_release_date=(
+        result_labour_release_date
+    ),
+    labour_reference_period=(
+        pd.Timestamp(
+            row[
+                "labour_reference_period"
+            ]
+        ).date()
+    ),
+)
