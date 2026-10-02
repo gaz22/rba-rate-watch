@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mortgage-rate-watch"
+version = "0.1.0"
+description = "Australian mortgage interest-rate forecasting and monitoring"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "requests>=2.31",
+    "lxml>=5.0",
+    "openpyxl>=3.1",
+    "beautifulsoup4>=4.12",
+    "scikit-learn>=1.5",
+    "xlrd>=2.0.1",
+    "joblib>=1.4",
+    "fastapi>=0.116",
+    "uvicorn[standard]>=0.35",
+    "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100

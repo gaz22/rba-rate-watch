@@ -1,0 +1,36 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# macOS
+.DS_Store
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Raw downloaded data
+data/raw/
+
+# Processed data: ignore by default
+data/processed/*
+
+# Keep only data required by the deployed API
+!data/processed/rba_decisions.csv
+!data/processed/rba_market_rates_daily.csv
+!data/processed/abs_labour_force_releases.csv
+
+# Models: ignore by default
+models/*.joblib
+
+# Keep production models used by the API
+!models/rate_direction_v05_h1.joblib
+!models/rate_direction_v05_h7.joblib
