@@ -1,0 +1,70 @@
+name: Refresh data and models
+
+on:
+  workflow_dispatch:
+
+  schedule:
+    # Runs Monday-Friday morning in Sydney.
+    # 22:30 UTC Sunday-Thursday =
+    # ~08:30 AEST / 09:30 AEDT the following day.
+    - cron: "30 22 * * 0-4"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh data
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Run refresh pipeline
+        run: |
+          python -m mortgage_rate_watch.pipeline.refresh
+
+      - name: Run tests
+        run: |
+          pytest -v
+
+      - name: Show generated changes
+        run: |
+          git status --short
+
+      - name: Stage runtime artifacts
+        run: |
+          git add \
+            data/processed/rba_decisions.csv \
+            data/processed/rba_market_rates_daily.csv \
+            data/processed/abs_labour_force_releases.csv \
+            models/rate_direction_v05_h1.joblib \
+            models/rate_direction_v05_h7.joblib
+
+      - name: Commit and push changes
+        run: |
+          if git diff --cached --quiet; then
+            echo "No runtime changes detected."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "chore: refresh RBA forecast data"
+          git push
