@@ -28,6 +28,9 @@ data/processed/*
 !data/processed/rba_market_rates_daily.csv
 !data/processed/abs_labour_force_releases.csv
 
+!data/forecasts/
+!data/forecasts/live_forecasts.csv
+
 # Models: ignore by default
 models/*.joblib
 
