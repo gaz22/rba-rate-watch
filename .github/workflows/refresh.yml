@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
 
   schedule:
-    # Runs Monday-Friday morning in Sydney.
-    # 22:30 UTC Sunday-Thursday =
-    # ~08:30 AEST / 09:30 AEDT the following day.
+    # Runs Sunday-Thursday at 22:30 UTC.
+    # This corresponds to the following morning in Sydney,
+    # with the exact local hour shifting with daylight saving.
     - cron: "30 22 * * 0-4"
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   refresh:
-    name: Refresh data
+    name: Refresh data and models
     runs-on: ubuntu-latest
 
     steps:
@@ -56,15 +56,33 @@ jobs:
             models/rate_direction_v05_h1.joblib \
             models/rate_direction_v05_h7.joblib
 
-      - name: Commit and push changes
+      - name: Detect changes
+        id: changes
         run: |
           if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No runtime changes detected."
-            exit 0
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Runtime changes detected."
           fi
 
+      - name: Commit and push changes
+        if: steps.changes.outputs.changed == 'true'
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git commit -m "chore: refresh RBA forecast data"
           git push
+
+      - name: Trigger Render deployment
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          curl \
+            --fail \
+            --show-error \
+            --silent \
+            "$RENDER_DEPLOY_HOOK_URL"
