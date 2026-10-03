@@ -279,3 +279,48 @@ def test_not_found() -> None:
     )
 
     assert data["docs"] == "/docs"
+    
+def test_forecast_history() -> None:
+    response = client.get(
+        "/forecast-history"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "count" in data
+    assert "forecasts" in data
+
+    assert isinstance(
+        data["forecasts"],
+        list,
+    )
+
+    assert data["count"] == len(
+        data["forecasts"]
+    )
+    
+def test_forecast_history_empty_or_valid() -> None:
+    response = client.get(
+        "/forecast-history"
+    )
+
+    data = response.json()
+
+    if data["count"] == 0:
+        assert data["forecasts"] == []
+
+    else:
+        first = data["forecasts"][0]
+
+        assert first["horizon_days"] in [
+            1,
+            7,
+        ]
+
+        assert first["prediction"] in [
+            "CUT",
+            "HOLD",
+            "HIKE",
+        ]

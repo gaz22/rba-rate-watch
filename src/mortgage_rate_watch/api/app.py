@@ -14,6 +14,7 @@ from starlette.exceptions import (
 )
 
 from mortgage_rate_watch.config import (
+    LIVE_FORECASTS_PATH,
     MODELS_DIR,
     PROCESSED_DATA_DIR,
 )
@@ -135,6 +136,33 @@ class DataStatusResponse(BaseModel):
     models: list[ModelArtifactStatus]
 
 
+class LiveForecastRecord(BaseModel):
+    decision_date: date
+    forecast_date: date
+    horizon_days: int
+    recorded_at: datetime
+
+    prediction: str
+
+    p_cut: float
+    p_hold: float
+    p_hike: float
+
+    cash_rate: float
+    market_date: date
+    bank_bill_90d_pct: float
+
+    labour_release_date: date
+    labour_reference_period: date
+
+    actual: str
+
+
+class ForecastHistoryResponse(BaseModel):
+    count: int
+    forecasts: list[LiveForecastRecord]
+
+
 # ============================================================
 # ERROR HANDLING
 # ============================================================
@@ -159,6 +187,7 @@ async def http_exception_handler(
                     "/health",
                     "/data-status",
                     "/forecast",
+                    "/forecast-history",
                     "/mortgage/impact",
                     "/docs",
                 ],
@@ -384,6 +413,12 @@ def build_data_status() -> DataStatusResponse:
         models=models,
     )
 
+
+# ============================================================
+# LIVE FORECAST FRESHNESS
+# ============================================================
+
+
 def get_sydney_today() -> date:
     return datetime.now(
         ZoneInfo("Australia/Sydney")
@@ -474,6 +509,201 @@ def validate_live_forecast_freshness(
             },
         )
 
+
+# ============================================================
+# FORECAST HISTORY
+# ============================================================
+
+
+def load_live_forecast_history(
+) -> ForecastHistoryResponse:
+    if not LIVE_FORECASTS_PATH.exists():
+        return ForecastHistoryResponse(
+            count=0,
+            forecasts=[],
+        )
+
+    if LIVE_FORECASTS_PATH.stat().st_size == 0:
+        return ForecastHistoryResponse(
+            count=0,
+            forecasts=[],
+        )
+
+    history = pd.read_csv(
+        LIVE_FORECASTS_PATH
+    )
+
+    if history.empty:
+        return ForecastHistoryResponse(
+            count=0,
+            forecasts=[],
+        )
+
+    required_columns = {
+        "decision_date",
+        "forecast_date",
+        "horizon_days",
+        "recorded_at",
+        "prediction",
+        "p_cut",
+        "p_hold",
+        "p_hike",
+        "cash_rate",
+        "market_date",
+        "bank_bill_90d_pct",
+        "labour_release_date",
+        "labour_reference_period",
+        "actual",
+    }
+
+    missing_columns = (
+        required_columns
+        - set(history.columns)
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "Forecast history is missing "
+            "required columns: "
+            f"{sorted(missing_columns)}"
+        )
+
+    history["decision_date"] = (
+        pd.to_datetime(
+            history["decision_date"]
+        )
+    )
+
+    history["forecast_date"] = (
+        pd.to_datetime(
+            history["forecast_date"]
+        )
+    )
+
+    history["recorded_at"] = (
+        pd.to_datetime(
+            history["recorded_at"],
+            utc=True,
+        )
+    )
+
+    history["market_date"] = (
+        pd.to_datetime(
+            history["market_date"]
+        )
+    )
+
+    history["labour_release_date"] = (
+        pd.to_datetime(
+            history[
+                "labour_release_date"
+            ]
+        )
+    )
+
+    history[
+        "labour_reference_period"
+    ] = pd.to_datetime(
+        history[
+            "labour_reference_period"
+        ]
+    )
+
+    history = history.sort_values(
+        [
+            "decision_date",
+            "horizon_days",
+        ],
+        ascending=[
+            False,
+            False,
+        ],
+    )
+
+    forecasts = []
+
+    for _, row in history.iterrows():
+        forecasts.append(
+            LiveForecastRecord(
+                decision_date=(
+                    row[
+                        "decision_date"
+                    ].date()
+                ),
+                forecast_date=(
+                    row[
+                        "forecast_date"
+                    ].date()
+                ),
+                horizon_days=int(
+                    row[
+                        "horizon_days"
+                    ]
+                ),
+                recorded_at=(
+                    row[
+                        "recorded_at"
+                    ].to_pydatetime()
+                ),
+                prediction=str(
+                    row[
+                        "prediction"
+                    ]
+                ),
+                p_cut=float(
+                    row[
+                        "p_cut"
+                    ]
+                ),
+                p_hold=float(
+                    row[
+                        "p_hold"
+                    ]
+                ),
+                p_hike=float(
+                    row[
+                        "p_hike"
+                    ]
+                ),
+                cash_rate=float(
+                    row[
+                        "cash_rate"
+                    ]
+                ),
+                market_date=(
+                    row[
+                        "market_date"
+                    ].date()
+                ),
+                bank_bill_90d_pct=float(
+                    row[
+                        "bank_bill_90d_pct"
+                    ]
+                ),
+                labour_release_date=(
+                    row[
+                        "labour_release_date"
+                    ].date()
+                ),
+                labour_reference_period=(
+                    row[
+                        "labour_reference_period"
+                    ].date()
+                ),
+                actual=str(
+                    row[
+                        "actual"
+                    ]
+                ),
+            )
+        )
+
+    return ForecastHistoryResponse(
+        count=len(forecasts),
+        forecasts=forecasts,
+    )
+
+
 # ============================================================
 # ROOT
 # ============================================================
@@ -495,6 +725,9 @@ def root() -> dict:
                 "/data-status"
             ),
             "forecast": "/forecast",
+            "forecast_history": (
+                "/forecast-history"
+            ),
             "mortgage_impact": (
                 "/mortgage/impact"
             ),
@@ -543,6 +776,34 @@ def data_status() -> DataStatusResponse:
             status_code=503,
             detail=(
                 "Runtime data unavailable: "
+                f"{exc}"
+            ),
+        ) from exc
+
+
+# ============================================================
+# FORECAST HISTORY ENDPOINT
+# ============================================================
+
+
+@app.get(
+    "/forecast-history",
+    response_model=ForecastHistoryResponse,
+)
+def forecast_history(
+) -> ForecastHistoryResponse:
+    try:
+        return load_live_forecast_history()
+
+    except (
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Forecast history unavailable: "
                 f"{exc}"
             ),
         ) from exc
@@ -651,7 +912,7 @@ def forecast(
         ) from exc
 
     row = result.iloc[0]
-    
+
     result_forecast_date = (
         pd.Timestamp(
             row["forecast_date"]
@@ -684,44 +945,56 @@ def forecast(
     )
 
     return ForecastResponse(
-    decision_date=row[
-        "decision_date"
-    ],
-    forecast_date=(
-        result_forecast_date
-    ),
-    horizon_days=int(
-        row["horizon_days"]
-    ),
-    prediction=row[
-        "prediction"
-    ],
-    p_cut=float(
-        row["p_cut"]
-    ),
-    p_hold=float(
-        row["p_hold"]
-    ),
-    p_hike=float(
-        row["p_hike"]
-    ),
-    cash_rate=float(
-        row["cash_rate"]
-    ),
-    market_date=(
-        result_market_date
-    ),
-    bank_bill_90d_pct=float(
-        row["bank_bill_90d_pct"]
-    ),
-    labour_release_date=(
-        result_labour_release_date
-    ),
-    labour_reference_period=(
-        pd.Timestamp(
+        decision_date=row[
+            "decision_date"
+        ],
+        forecast_date=(
+            result_forecast_date
+        ),
+        horizon_days=int(
             row[
-                "labour_reference_period"
+                "horizon_days"
             ]
-        ).date()
-    ),
-)
+        ),
+        prediction=row[
+            "prediction"
+        ],
+        p_cut=float(
+            row[
+                "p_cut"
+            ]
+        ),
+        p_hold=float(
+            row[
+                "p_hold"
+            ]
+        ),
+        p_hike=float(
+            row[
+                "p_hike"
+            ]
+        ),
+        cash_rate=float(
+            row[
+                "cash_rate"
+            ]
+        ),
+        market_date=(
+            result_market_date
+        ),
+        bank_bill_90d_pct=float(
+            row[
+                "bank_bill_90d_pct"
+            ]
+        ),
+        labour_release_date=(
+            result_labour_release_date
+        ),
+        labour_reference_period=(
+            pd.Timestamp(
+                row[
+                    "labour_reference_period"
+                ]
+            ).date()
+        ),
+    )

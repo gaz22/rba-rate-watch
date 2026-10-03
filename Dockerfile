@@ -8,6 +8,7 @@ COPY pyproject.toml ./
 COPY src ./src
 COPY models ./models
 COPY data/processed ./data/processed
+COPY data/forecasts ./data/forecasts
 
 RUN pip install --no-cache-dir .
 

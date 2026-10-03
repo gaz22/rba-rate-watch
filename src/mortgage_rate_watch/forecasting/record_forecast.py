@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from mortgage_rate_watch.config import (
-    PROJECT_ROOT,
+    LIVE_FORECASTS_PATH,
 )
 from mortgage_rate_watch.modeling.predict import (
     predict_meeting,
@@ -14,7 +14,7 @@ from mortgage_rate_watch.modeling.predict import (
 
 
 FORECAST_HISTORY_PATH = (
-    PROJECT_ROOT
+    LIVE_FORECASTS_PATH
     / "data"
     / "forecasts"
     / "live_forecasts.csv"
