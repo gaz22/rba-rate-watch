@@ -55,7 +55,9 @@ def latest_rba_effective_date(
 
     data = pd.read_csv(
         path,
-        parse_dates=["effective_date"],
+        parse_dates=[
+            "effective_date",
+        ],
     )
 
     if data.empty:
@@ -79,6 +81,12 @@ def main() -> None:
     # Always refresh live data.
     for module in DATA_REFRESH_STEPS:
         run_module(module)
+
+    # Resolve any genuine live forecasts whose
+    # RBA outcome is now known.
+    run_module(
+        "mortgage_rate_watch.forecasting.resolve_outcomes"
+    )
 
     after = latest_rba_effective_date(
         RBA_PATH

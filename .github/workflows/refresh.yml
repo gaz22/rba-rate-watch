@@ -56,6 +56,10 @@ jobs:
             models/rate_direction_v05_h1.joblib \
             models/rate_direction_v05_h7.joblib
 
+          if [ -f data/forecasts/live_forecasts.csv ]; then
+            git add data/forecasts/live_forecasts.csv
+          fi
+
       - name: Detect changes
         id: changes
         run: |
