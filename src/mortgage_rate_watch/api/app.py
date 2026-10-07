@@ -18,6 +18,9 @@ from mortgage_rate_watch.config import (
     MODELS_DIR,
     PROCESSED_DATA_DIR,
 )
+from mortgage_rate_watch.forecasting.performance import (
+    calculate_live_performance,
+)
 from mortgage_rate_watch.modeling.predict import (
     SUPPORTED_HORIZONS,
     predict_meeting,
@@ -163,6 +166,20 @@ class ForecastHistoryResponse(BaseModel):
     forecasts: list[LiveForecastRecord]
 
 
+class HorizonPerformance(BaseModel):
+    horizon_days: int
+    resolved_forecasts: int
+    accuracy: float | None
+
+
+class ForecastPerformanceResponse(BaseModel):
+    total_forecasts: int
+    resolved_forecasts: int
+    pending_forecasts: int
+    overall_accuracy: float | None
+    by_horizon: list[HorizonPerformance]
+
+
 # ============================================================
 # ERROR HANDLING
 # ============================================================
@@ -188,6 +205,7 @@ async def http_exception_handler(
                     "/data-status",
                     "/forecast",
                     "/forecast-history",
+                    "/forecast-performance",
                     "/mortgage/impact",
                     "/docs",
                 ],
@@ -728,6 +746,9 @@ def root() -> dict:
             "forecast_history": (
                 "/forecast-history"
             ),
+            "forecast_performance": (
+                "/forecast-performance"
+            ),
             "mortgage_impact": (
                 "/mortgage/impact"
             ),
@@ -805,6 +826,40 @@ def forecast_history(
             detail=(
                 "Forecast history unavailable: "
                 f"{exc}"
+            ),
+        ) from exc
+
+
+# ============================================================
+# FORECAST PERFORMANCE ENDPOINT
+# ============================================================
+
+
+@app.get(
+    "/forecast-performance",
+    response_model=ForecastPerformanceResponse,
+)
+def forecast_performance(
+) -> ForecastPerformanceResponse:
+    try:
+        result = (
+            calculate_live_performance()
+        )
+
+        return ForecastPerformanceResponse(
+            **result
+        )
+
+    except (
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Forecast performance "
+                f"unavailable: {exc}"
             ),
         ) from exc
 

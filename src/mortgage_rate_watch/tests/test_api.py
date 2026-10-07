@@ -324,3 +324,26 @@ def test_forecast_history_empty_or_valid() -> None:
             "HOLD",
             "HIKE",
         ]
+        
+def test_forecast_performance() -> None:
+    response = client.get(
+        "/forecast-performance"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_forecasts"] >= 0
+    assert data["resolved_forecasts"] >= 0
+    assert data["pending_forecasts"] >= 0
+
+    assert (
+        data["resolved_forecasts"]
+        + data["pending_forecasts"]
+        <= data["total_forecasts"]
+    )
+
+    assert len(
+        data["by_horizon"]
+    ) == 2
