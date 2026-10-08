@@ -347,3 +347,30 @@ def test_forecast_performance() -> None:
     assert len(
         data["by_horizon"]
     ) == 2
+    
+def test_next_meeting() -> None:
+    response = client.get(
+        "/next-meeting"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "decision_date" in data
+    assert "days_until_decision" in data
+
+    assert "t7_forecast_date" in data
+    assert "t1_forecast_date" in data
+
+    assert data["t7_status"] in {
+        "upcoming",
+        "due",
+        "recorded",
+    }
+
+    assert data["t1_status"] in {
+        "upcoming",
+        "due",
+        "recorded",
+    }

@@ -29,6 +29,10 @@ from mortgage_rate_watch.mortgage.calculator import (
     calculate_mortgage_impact,
 )
 
+from mortgage_rate_watch.forecasting.schedule import (
+    get_next_meeting,
+)
+
 
 MODEL_VERSION = "v0.5"
 
@@ -65,6 +69,15 @@ app = FastAPI(
 # RESPONSE MODELS
 # ============================================================
 
+class NextMeetingResponse(BaseModel):
+    decision_date: date
+    days_until_decision: int
+
+    t7_forecast_date: date
+    t1_forecast_date: date
+
+    t7_status: str
+    t1_status: str
 
 class MortgageImpactResponse(BaseModel):
     balance: float
@@ -208,6 +221,7 @@ async def http_exception_handler(
                     "/forecast-performance",
                     "/mortgage/impact",
                     "/docs",
+                    "/next-meeting",
                 ],
             },
         )
@@ -739,10 +753,9 @@ def root() -> dict:
         ),
         "endpoints": {
             "health": "/health",
-            "data_status": (
-                "/data-status"
-            ),
+            "data_status": "/data-status",
             "forecast": "/forecast",
+            "next_meeting": "/next-meeting",
             "forecast_history": (
                 "/forecast-history"
             ),
@@ -1053,3 +1066,34 @@ def forecast(
             ).date()
         ),
     )
+    
+# ============================================================
+# RBA NEXT MEETING
+# ============================================================
+
+@app.get(
+    "/next-meeting",
+    response_model=NextMeetingResponse,
+)
+def next_meeting(
+) -> NextMeetingResponse:
+    try:
+        result = get_next_meeting()
+
+        return NextMeetingResponse(
+            **result
+        )
+
+    except (
+        FileNotFoundError,
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "RBA meeting schedule "
+                f"unavailable: {exc}"
+            ),
+        ) from exc
