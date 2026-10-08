@@ -4,16 +4,24 @@ on:
   workflow_dispatch:
 
   schedule:
-    # Runs Sunday-Thursday at 22:30 UTC.
-    # This corresponds to the following morning in Sydney,
-    # with the exact local hour shifting with daylight saving.
-    - cron: "30 22 * * 0-4"
+    # Runs Sunday-Thursday at 21:30 UTC.
+    #
+    # In Sydney this is the following morning:
+    # - 08:30 during AEDT
+    # - 07:30 during AEST
+    #
+    # The live forecast workflow runs one hour later.
+    - cron: "30 21 * * 0-4"
 
 permissions:
   contents: write
 
+# Shared with live-forecast.yml.
+#
+# This prevents both workflows from modifying and pushing
+# runtime data at the same time.
 concurrency:
-  group: data-refresh
+  group: rba-runtime-pipeline
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +32,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -78,7 +89,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git commit -m "chore: refresh RBA forecast data"
-          git push
+          git push origin HEAD:main
 
       - name: Trigger Render deployment
         if: steps.changes.outputs.changed == 'true'

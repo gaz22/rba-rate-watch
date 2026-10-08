@@ -1,19 +1,31 @@
-from argparse import ArgumentParser
-
 import joblib
 import pandas as pd
 
 from mortgage_rate_watch.config import (
-    PROCESSED_DATA_DIR,
     MODELS_DIR,
+    PROCESSED_DATA_DIR,
 )
 
-from mortgage_rate_watch.modeling.train import FEATURES
 
-# MODEL_DIR = PROJECT_ROOT / "models"
+SUPPORTED_HORIZONS = {
+    1,
+    7,
+}
+
+
+FEATURES = [
+    "bank_bill_spread",
+    "bank_bill_change_5d",
+    "bank_bill_change_20d",
+    "unemployment_rate_sa",
+    "unemployment_change_1m",
+    "unemployment_change_3m",
+]
+
 
 RBA_PATH = (
-    PROCESSED_DATA_DIR / "rba_decisions.csv"
+    PROCESSED_DATA_DIR
+    / "rba_decisions.csv"
 )
 
 MARKET_PATH = (
@@ -26,83 +38,56 @@ LABOUR_PATH = (
     / "abs_labour_force_releases.csv"
 )
 
-SUPPORTED_HORIZONS = {
-    1,
-    7,
-}
-
 
 def get_model_path(
     horizon: int,
 ):
     if horizon not in SUPPORTED_HORIZONS:
         raise ValueError(
-            f"Unsupported horizon: {horizon}. "
+            f"Unsupported horizon {horizon}. "
             f"Supported horizons: "
             f"{sorted(SUPPORTED_HORIZONS)}"
         )
 
     return (
         MODELS_DIR
-        / f"rate_direction_v05_h{horizon}.joblib"
+        / f"rate_direction_v05_h"
+        f"{horizon}.joblib"
     )
 
-def load_current_cash_rate(
-    as_of: pd.Timestamp,
-) -> float:
-    rba = pd.read_csv(
+
+def load_rba_data() -> pd.DataFrame:
+    data = pd.read_csv(
         RBA_PATH,
-        parse_dates=["effective_date"],
+        parse_dates=[
+            "effective_date",
+        ],
     )
 
-    available = (
-        rba[
-            rba["effective_date"] <= as_of
-        ]
-        .sort_values("effective_date")
-    )
-
-    if available.empty:
-        raise ValueError(
-            f"No cash-rate data available "
-            f"by {as_of.date()}."
-        )
-
-    return float(
-        available.iloc[-1][
-            "cash_rate_target_pct"
-        ]
+    return data.sort_values(
+        "effective_date"
+    ).reset_index(
+        drop=True
     )
 
 
-def load_latest_market(
-    as_of: pd.Timestamp,
-) -> pd.Series:
-    market = pd.read_csv(
+def load_market_data() -> pd.DataFrame:
+    data = pd.read_csv(
         MARKET_PATH,
-        parse_dates=["market_date"],
+        parse_dates=[
+            "market_date",
+        ],
     )
 
-    available = (
-        market[
-            market["market_date"] <= as_of
-        ]
-        .sort_values("market_date")
+    return data.sort_values(
+        "market_date"
+    ).reset_index(
+        drop=True
     )
 
-    if available.empty:
-        raise ValueError(
-            f"No market data available "
-            f"by {as_of.date()}."
-        )
 
-    return available.iloc[-1]
-
-
-def load_latest_labour(
-    as_of: pd.Timestamp,
-) -> pd.Series:
-    labour = pd.read_csv(
+def load_labour_data() -> pd.DataFrame:
+    data = pd.read_csv(
         LABOUR_PATH,
         parse_dates=[
             "reference_period_end",
@@ -110,123 +95,326 @@ def load_latest_labour(
         ],
     )
 
-    labour = (
-        labour
-        .sort_values("release_date")
-        .reset_index(drop=True)
+    return data.sort_values(
+        "release_date"
+    ).reset_index(
+        drop=True
     )
 
-    labour["unemployment_change_1m"] = (
-        labour["unemployment_rate_sa"].diff(1)
-    )
 
-    labour["unemployment_change_3m"] = (
-        labour["unemployment_rate_sa"].diff(3)
-    )
+def build_point_in_time_snapshot(
+    forecast_date: pd.Timestamp,
+) -> pd.DataFrame:
+    """
+    Construct the feature row using only
+    information available on or before
+    forecast_date.
+    """
 
-    available = labour[
-        labour["release_date"] <= as_of
+    rba = load_rba_data()
+    market = load_market_data()
+    labour = load_labour_data()
+
+    # ---------------------------------------------------------
+    # Cash rate known at forecast date
+    # ---------------------------------------------------------
+
+    rba_available = rba[
+        rba["effective_date"]
+        <= forecast_date
     ]
 
-    if available.empty:
+    if rba_available.empty:
         raise ValueError(
-            f"No labour data available "
-            f"by {as_of.date()}."
+            "No RBA cash-rate data "
+            f"available by {forecast_date.date()}."
         )
 
-    return available.iloc[-1]
-
-
-def build_snapshot(
-    forecast_date: pd.Timestamp,
-) -> tuple[pd.DataFrame, dict]:
-    cash_rate = load_current_cash_rate(
-        forecast_date
+    latest_rba = (
+        rba_available.iloc[-1]
     )
 
-    market = load_latest_market(
-        forecast_date
+    cash_rate_before_pct = float(
+        latest_rba[
+            "cash_rate_target_pct"
+        ]
     )
 
-    labour = load_latest_labour(
-        forecast_date
+    # ---------------------------------------------------------
+    # Market data known at forecast date
+    # ---------------------------------------------------------
+
+    market_available = market[
+        market["market_date"]
+        <= forecast_date
+    ].copy()
+
+    if market_available.empty:
+        raise ValueError(
+            "No market data available "
+            f"by {forecast_date.date()}."
+        )
+
+    market_available = (
+        market_available
+        .sort_values(
+            "market_date"
+        )
+        .reset_index(
+            drop=True
+        )
+    )
+
+    # Calculate changes from the exact
+    # point-in-time market series.
+    market_available[
+        "bank_bill_change_5d"
+    ] = (
+        market_available[
+            "bank_bill_90d_pct"
+        ].diff(5)
+    )
+
+    market_available[
+        "bank_bill_change_20d"
+    ] = (
+        market_available[
+            "bank_bill_90d_pct"
+        ].diff(20)
+    )
+
+    latest_market = (
+        market_available.iloc[-1]
+    )
+
+    if pd.isna(
+        latest_market[
+            "bank_bill_change_5d"
+        ]
+    ):
+        raise ValueError(
+            "Insufficient market history "
+            "to calculate 5-day change."
+        )
+
+    if pd.isna(
+        latest_market[
+            "bank_bill_change_20d"
+        ]
+    ):
+        raise ValueError(
+            "Insufficient market history "
+            "to calculate 20-day change."
+        )
+
+    bank_bill_90d_pct = float(
+        latest_market[
+            "bank_bill_90d_pct"
+        ]
     )
 
     bank_bill_spread = (
-        market["bank_bill_90d_pct"]
-        - cash_rate
+        bank_bill_90d_pct
+        - cash_rate_before_pct
     )
+
+    bank_bill_change_5d = float(
+        latest_market[
+            "bank_bill_change_5d"
+        ]
+    )
+
+    bank_bill_change_20d = float(
+        latest_market[
+            "bank_bill_change_20d"
+        ]
+    )
+
+    # ---------------------------------------------------------
+    # Labour data known at forecast date
+    # ---------------------------------------------------------
+
+    labour_available = labour[
+        labour["release_date"]
+        <= forecast_date
+    ].copy()
+
+    if labour_available.empty:
+        raise ValueError(
+            "No labour-force data "
+            f"available by {forecast_date.date()}."
+        )
+
+    labour_available = (
+        labour_available
+        .sort_values(
+            "release_date"
+        )
+        .reset_index(
+            drop=True
+        )
+    )
+
+    labour_available[
+        "unemployment_change_1m"
+    ] = (
+        labour_available[
+            "unemployment_rate_sa"
+        ].diff(1)
+    )
+
+    labour_available[
+        "unemployment_change_3m"
+    ] = (
+        labour_available[
+            "unemployment_rate_sa"
+        ].diff(3)
+    )
+
+    latest_labour = (
+        labour_available.iloc[-1]
+    )
+
+    if pd.isna(
+        latest_labour[
+            "unemployment_change_1m"
+        ]
+    ):
+        raise ValueError(
+            "Insufficient labour history "
+            "to calculate 1-month change."
+        )
+
+    if pd.isna(
+        latest_labour[
+            "unemployment_change_3m"
+        ]
+    ):
+        raise ValueError(
+            "Insufficient labour history "
+            "to calculate 3-month change."
+        )
+
+    # ---------------------------------------------------------
+    # Final point-in-time snapshot
+    # ---------------------------------------------------------
 
     snapshot = pd.DataFrame(
         [
             {
+                "cash_rate_before_pct":
+                    cash_rate_before_pct,
+
+                "market_date":
+                    latest_market[
+                        "market_date"
+                    ],
+
+                "bank_bill_90d_pct":
+                    bank_bill_90d_pct,
+
                 "bank_bill_spread":
                     bank_bill_spread,
+
                 "bank_bill_change_5d":
-                    market[
-                        "bank_bill_change_5d"
-                    ],
+                    bank_bill_change_5d,
+
                 "bank_bill_change_20d":
-                    market[
-                        "bank_bill_change_20d"
+                    bank_bill_change_20d,
+
+                "labour_release_date":
+                    latest_labour[
+                        "release_date"
                     ],
+
+                "labour_reference_period":
+                    latest_labour[
+                        "reference_period_end"
+                    ],
+
                 "unemployment_rate_sa":
-                    labour[
-                        "unemployment_rate_sa"
-                    ],
+                    float(
+                        latest_labour[
+                            "unemployment_rate_sa"
+                        ]
+                    ),
+
                 "unemployment_change_1m":
-                    labour[
-                        "unemployment_change_1m"
-                    ],
+                    float(
+                        latest_labour[
+                            "unemployment_change_1m"
+                        ]
+                    ),
+
                 "unemployment_change_3m":
-                    labour[
-                        "unemployment_change_3m"
-                    ],
+                    float(
+                        latest_labour[
+                            "unemployment_change_3m"
+                        ]
+                    ),
             }
         ]
     )
 
-    if snapshot[FEATURES].isna().any().any():
-        raise ValueError(
-            "Missing values in prediction snapshot."
-        )
-
-    metadata = {
-        "cash_rate": cash_rate,
-        "market_date":
-            market["market_date"],
-        "bank_bill_90d_pct":
-            market["bank_bill_90d_pct"],
-        "labour_release_date":
-            labour["release_date"],
-        "labour_reference_period":
-            labour["reference_period_end"],
-    }
-
-    return snapshot[FEATURES], metadata
+    return snapshot
 
 
 def predict_meeting(
     decision_date: pd.Timestamp,
     horizon: int,
+    include_features: bool = False,
 ) -> pd.DataFrame:
+    if horizon not in SUPPORTED_HORIZONS:
+        raise ValueError(
+            f"Unsupported horizon {horizon}. "
+            f"Supported horizons: "
+            f"{sorted(SUPPORTED_HORIZONS)}"
+        )
+
+    decision_date = pd.Timestamp(
+        decision_date
+    ).normalize()
+
     forecast_date = (
         decision_date
-        - pd.Timedelta(days=horizon)
+        - pd.Timedelta(
+            days=horizon
+        )
     )
 
-    today = pd.Timestamp.now(
-        tz="Australia/Sydney"
-    ).date()
+    today = (
+        pd.Timestamp.now(
+            tz="Australia/Sydney"
+        ).date()
+    )
 
-    if forecast_date.date() > today:
+    if (
+        forecast_date.date()
+        > today
+    ):
         raise ValueError(
-            f"T-{horizon} forecast for "
-            f"{decision_date.date()} is not "
-            f"available yet. "
-            f"Forecast date is "
-            f"{forecast_date.date()}."
+            "Forecast date "
+            f"{forecast_date.date()} "
+            "is in the future."
         )
+
+    # ---------------------------------------------------------
+    # Build exact point-in-time input
+    # ---------------------------------------------------------
+
+    snapshot = (
+        build_point_in_time_snapshot(
+            forecast_date
+        )
+    )
+
+    X = snapshot[
+        FEATURES
+    ].copy()
+
+    # ---------------------------------------------------------
+    # Load horizon-specific model
+    # ---------------------------------------------------------
 
     model_path = get_model_path(
         horizon
@@ -234,68 +422,163 @@ def predict_meeting(
 
     if not model_path.exists():
         raise FileNotFoundError(
-            f"Model not found: {model_path}"
+            f"Model artifact not found: "
+            f"{model_path}"
         )
 
     model = joblib.load(
         model_path
     )
 
-    snapshot, metadata = build_snapshot(
-        forecast_date
+    # ---------------------------------------------------------
+    # Predict
+    # ---------------------------------------------------------
+
+    probabilities = (
+        model.predict_proba(X)[0]
     )
 
-    probabilities = model.predict_proba(
-        snapshot
-    )[0]
+    classes = [
+        str(class_name)
+        for class_name
+        in model.classes_
+    ]
 
-    classes = model.named_steps[
-        "classifier"
-    ].classes_
-
-    probability_map = dict(
-        zip(
+    probability_by_class = {
+        class_name: float(
+            probability
+        )
+        for class_name, probability
+        in zip(
             classes,
             probabilities,
         )
+    }
+
+    prediction = str(
+        model.predict(X)[0]
     )
 
-    prediction = max(
-        probability_map,
-        key=probability_map.get,
+    required_classes = {
+        "CUT",
+        "HOLD",
+        "HIKE",
+    }
+
+    missing_classes = (
+        required_classes
+        - set(
+            probability_by_class
+        )
     )
 
-    return pd.DataFrame(
+    if missing_classes:
+        raise ValueError(
+            "Model is missing expected "
+            "classes: "
+            f"{sorted(missing_classes)}"
+        )
+
+    # ---------------------------------------------------------
+    # Public prediction result
+    # ---------------------------------------------------------
+
+    result = pd.DataFrame(
         [
             {
                 "decision_date":
-                    decision_date.date(),
+                    decision_date,
+
                 "forecast_date":
-                    forecast_date.date(),
+                    forecast_date,
+
                 "horizon_days":
                     horizon,
+
                 "prediction":
                     prediction,
+
                 "p_cut":
-                    probability_map["CUT"],
+                    probability_by_class[
+                        "CUT"
+                    ],
+
                 "p_hold":
-                    probability_map["HOLD"],
+                    probability_by_class[
+                        "HOLD"
+                    ],
+
                 "p_hike":
-                    probability_map["HIKE"],
-                **metadata,
+                    probability_by_class[
+                        "HIKE"
+                    ],
+
+                "cash_rate":
+                    float(
+                        snapshot.iloc[0][
+                            "cash_rate_before_pct"
+                        ]
+                    ),
+
+                "market_date":
+                    snapshot.iloc[0][
+                        "market_date"
+                    ],
+
+                "bank_bill_90d_pct":
+                    float(
+                        snapshot.iloc[0][
+                            "bank_bill_90d_pct"
+                        ]
+                    ),
+
+                "labour_release_date":
+                    snapshot.iloc[0][
+                        "labour_release_date"
+                    ],
+
+                "labour_reference_period":
+                    snapshot.iloc[0][
+                        "labour_reference_period"
+                    ],
             }
         ]
     )
-    
+
+    # ---------------------------------------------------------
+    # Optional internal feature snapshot
+    #
+    # API callers continue to receive exactly
+    # the original public prediction fields.
+    #
+    # Explainability / persistence callers can
+    # request the exact six model inputs.
+    # ---------------------------------------------------------
+
+    if include_features:
+        for feature in FEATURES:
+            result[
+                feature
+            ] = float(
+                snapshot.iloc[0][
+                    feature
+                ]
+            )
+
+    return result
+
+
 def main() -> None:
-    parser = ArgumentParser()
+    import argparse
+
+    parser = argparse.ArgumentParser()
 
     parser.add_argument(
         "--decision-date",
         required=True,
         help=(
-            "RBA decision date in "
-            "YYYY-MM-DD format."
+            "RBA decision date "
+            "in YYYY-MM-DD format."
         ),
     )
 
@@ -306,47 +589,21 @@ def main() -> None:
         choices=sorted(
             SUPPORTED_HORIZONS
         ),
-        help="Forecast horizon in days.",
     )
 
     args = parser.parse_args()
 
-    decision_date = pd.Timestamp(
-        args.decision_date
+    result = predict_meeting(
+        decision_date=pd.Timestamp(
+            args.decision_date
+        ),
+        horizon=args.horizon,
     )
 
-    forecast = predict_meeting(
-        decision_date,
-        args.horizon,
-    )
-
-    print()
-    print("RBA meeting forecast:")
     print(
-        forecast.to_string(
+        result.to_string(
             index=False
         )
-    )
-
-    print()
-
-    row = forecast.iloc[0]
-
-    print(
-        f"Most likely outcome: "
-        f"{row['prediction']}"
-    )
-
-    print(
-        f"CUT:  {row['p_cut']:.1%}"
-    )
-
-    print(
-        f"HOLD: {row['p_hold']:.1%}"
-    )
-
-    print(
-        f"HIKE: {row['p_hike']:.1%}"
     )
 
 

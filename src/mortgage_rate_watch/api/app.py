@@ -2,13 +2,16 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+
 from fastapi import (
     FastAPI,
     HTTPException,
     Request,
 )
 from fastapi.responses import JSONResponse
+
 from pydantic import BaseModel
+
 from starlette.exceptions import (
     HTTPException as StarletteHTTPException,
 )
@@ -18,19 +21,24 @@ from mortgage_rate_watch.config import (
     MODELS_DIR,
     PROCESSED_DATA_DIR,
 )
+
+from mortgage_rate_watch.forecasting.explanation_history import (
+    get_stored_forecast_explanation,
+)
 from mortgage_rate_watch.forecasting.performance import (
     calculate_live_performance,
 )
+from mortgage_rate_watch.forecasting.schedule import (
+    get_next_meeting,
+)
+
 from mortgage_rate_watch.modeling.predict import (
     SUPPORTED_HORIZONS,
     predict_meeting,
 )
+
 from mortgage_rate_watch.mortgage.calculator import (
     calculate_mortgage_impact,
-)
-
-from mortgage_rate_watch.forecasting.schedule import (
-    get_next_meeting,
 )
 
 
@@ -38,6 +46,7 @@ MODEL_VERSION = "v0.5"
 
 MARKET_MAX_AGE_DAYS = 7
 LABOUR_MAX_AGE_DAYS = 45
+
 
 RBA_PATH = (
     PROCESSED_DATA_DIR
@@ -69,6 +78,46 @@ app = FastAPI(
 # RESPONSE MODELS
 # ============================================================
 
+
+class ForecastSignal(BaseModel):
+    feature: str
+    label: str
+    unit: str
+    value: float
+    margin: float
+    direction: str
+
+
+class ForecastExplanationModel(
+    BaseModel
+):
+    artifact: str
+    sha256: str
+
+
+class ForecastExplanationResponse(
+    BaseModel
+):
+    decision_date: date
+    forecast_date: date
+    horizon_days: int
+    recorded_at: datetime
+
+    prediction: str
+    runner_up: str
+
+    prediction_probability: float
+    runner_up_probability: float
+
+    logit_margin: float
+
+    signals: list[
+        ForecastSignal
+    ]
+
+    model: ForecastExplanationModel
+
+
 class NextMeetingResponse(BaseModel):
     decision_date: date
     days_until_decision: int
@@ -79,7 +128,10 @@ class NextMeetingResponse(BaseModel):
     t7_status: str
     t1_status: str
 
-class MortgageImpactResponse(BaseModel):
+
+class MortgageImpactResponse(
+    BaseModel
+):
     balance: float
     current_rate_pct: float
     new_rate_pct: float
@@ -87,6 +139,7 @@ class MortgageImpactResponse(BaseModel):
 
     current_monthly_payment: float
     new_monthly_payment: float
+
     monthly_change: float
     annual_change: float
 
@@ -103,6 +156,7 @@ class ForecastResponse(BaseModel):
     p_hike: float
 
     cash_rate: float
+
     market_date: date
     bank_bill_90d_pct: float
 
@@ -120,6 +174,7 @@ class RBADataStatus(BaseModel):
 class MarketDataStatus(BaseModel):
     latest_market_date: date
     bank_bill_90d_pct: float
+
     age_days: int
     stale: bool
     max_age_days: int
@@ -128,7 +183,9 @@ class MarketDataStatus(BaseModel):
 class LabourDataStatus(BaseModel):
     latest_release_date: date
     reference_period_end: date
+
     unemployment_rate_sa: float
+
     age_days: int
     stale: bool
     max_age_days: int
@@ -149,13 +206,16 @@ class DataStatusResponse(BaseModel):
     market: MarketDataStatus
     labour: LabourDataStatus
 
-    models: list[ModelArtifactStatus]
+    models: list[
+        ModelArtifactStatus
+    ]
 
 
 class LiveForecastRecord(BaseModel):
     decision_date: date
     forecast_date: date
     horizon_days: int
+
     recorded_at: datetime
 
     prediction: str
@@ -165,6 +225,7 @@ class LiveForecastRecord(BaseModel):
     p_hike: float
 
     cash_rate: float
+
     market_date: date
     bank_bill_90d_pct: float
 
@@ -174,9 +235,13 @@ class LiveForecastRecord(BaseModel):
     actual: str
 
 
-class ForecastHistoryResponse(BaseModel):
+class ForecastHistoryResponse(
+    BaseModel
+):
     count: int
-    forecasts: list[LiveForecastRecord]
+    forecasts: list[
+        LiveForecastRecord
+    ]
 
 
 class HorizonPerformance(BaseModel):
@@ -185,12 +250,18 @@ class HorizonPerformance(BaseModel):
     accuracy: float | None
 
 
-class ForecastPerformanceResponse(BaseModel):
+class ForecastPerformanceResponse(
+    BaseModel
+):
     total_forecasts: int
     resolved_forecasts: int
     pending_forecasts: int
+
     overall_accuracy: float | None
-    by_horizon: list[HorizonPerformance]
+
+    by_horizon: list[
+        HorizonPerformance
+    ]
 
 
 # ============================================================
@@ -205,23 +276,35 @@ async def http_exception_handler(
     request: Request,
     exc: StarletteHTTPException,
 ):
-    if exc.status_code == 404:
+    """
+    Preserve meaningful endpoint-level 404
+    errors while providing a nicer response
+    for genuinely unknown routes.
+    """
+
+    if (
+        exc.status_code == 404
+        and exc.detail == "Not Found"
+    ):
         return JSONResponse(
             status_code=404,
             content={
-                "detail": "Route not found.",
+                "detail": (
+                    "Route not found."
+                ),
                 "path": request.url.path,
                 "docs": "/docs",
                 "available_endpoints": [
                     "/",
                     "/health",
                     "/data-status",
+                    "/next-meeting",
                     "/forecast",
                     "/forecast-history",
                     "/forecast-performance",
+                    "/forecast-explanation",
                     "/mortgage/impact",
                     "/docs",
-                    "/next-meeting",
                 ],
             },
         )
@@ -240,9 +323,12 @@ async def http_exception_handler(
 # ============================================================
 
 
-def build_data_status() -> DataStatusResponse:
+def build_data_status(
+) -> DataStatusResponse:
     now = datetime.now(
-        ZoneInfo("Australia/Sydney")
+        ZoneInfo(
+            "Australia/Sydney"
+        )
     )
 
     today = now.date()
@@ -290,9 +376,17 @@ def build_data_status() -> DataStatusResponse:
             "Labour data is empty."
         )
 
-    latest_rba = rba.iloc[-1]
-    latest_market = market.iloc[-1]
-    latest_labour = labour.iloc[-1]
+    latest_rba = (
+        rba.iloc[-1]
+    )
+
+    latest_market = (
+        market.iloc[-1]
+    )
+
+    latest_labour = (
+        labour.iloc[-1]
+    )
 
     rba_date = (
         latest_rba[
@@ -374,7 +468,9 @@ def build_data_status() -> DataStatusResponse:
     )
 
     if not models_available:
-        overall_status = "degraded"
+        overall_status = (
+            "degraded"
+        )
 
     elif (
         market_stale
@@ -453,7 +549,9 @@ def build_data_status() -> DataStatusResponse:
 
 def get_sydney_today() -> date:
     return datetime.now(
-        ZoneInfo("Australia/Sydney")
+        ZoneInfo(
+            "Australia/Sydney"
+        )
     ).date()
 
 
@@ -464,9 +562,15 @@ def validate_live_forecast_freshness(
     market_date: date,
     labour_release_date: date,
 ) -> None:
+    """
+    Historical forecast queries are allowed.
+
+    Current/future meeting forecasts require
+    sufficiently fresh market and labour data.
+    """
+
     today = get_sydney_today()
 
-    # Historical forecasts are intentionally allowed.
     if decision_date < today:
         return
 
@@ -509,7 +613,8 @@ def validate_live_forecast_freshness(
             {
                 "source": "labour",
                 "latest_date": (
-                    labour_release_date.isoformat()
+                    labour_release_date
+                    .isoformat()
                 ),
                 "age_days": (
                     labour_age_days
@@ -530,10 +635,12 @@ def validate_live_forecast_freshness(
                     "data is stale."
                 ),
                 "decision_date": (
-                    decision_date.isoformat()
+                    decision_date
+                    .isoformat()
                 ),
                 "forecast_date": (
-                    forecast_date.isoformat()
+                    forecast_date
+                    .isoformat()
                 ),
                 "stale_sources": (
                     stale_sources
@@ -549,16 +656,27 @@ def validate_live_forecast_freshness(
 
 def load_live_forecast_history(
 ) -> ForecastHistoryResponse:
-    if not LIVE_FORECASTS_PATH.exists():
-        return ForecastHistoryResponse(
-            count=0,
-            forecasts=[],
+    if not (
+        LIVE_FORECASTS_PATH.exists()
+    ):
+        return (
+            ForecastHistoryResponse(
+                count=0,
+                forecasts=[],
+            )
         )
 
-    if LIVE_FORECASTS_PATH.stat().st_size == 0:
-        return ForecastHistoryResponse(
-            count=0,
-            forecasts=[],
+    if (
+        LIVE_FORECASTS_PATH
+        .stat()
+        .st_size
+        == 0
+    ):
+        return (
+            ForecastHistoryResponse(
+                count=0,
+                forecasts=[],
+            )
         )
 
     history = pd.read_csv(
@@ -566,9 +684,11 @@ def load_live_forecast_history(
     )
 
     if history.empty:
-        return ForecastHistoryResponse(
-            count=0,
-            forecasts=[],
+        return (
+            ForecastHistoryResponse(
+                count=0,
+                forecasts=[],
+            )
         )
 
     required_columns = {
@@ -590,47 +710,57 @@ def load_live_forecast_history(
 
     missing_columns = (
         required_columns
-        - set(history.columns)
+        - set(
+            history.columns
+        )
     )
 
     if missing_columns:
         raise ValueError(
-            "Forecast history is missing "
-            "required columns: "
+            "Forecast history is "
+            "missing required columns: "
             f"{sorted(missing_columns)}"
         )
 
-    history["decision_date"] = (
-        pd.to_datetime(
-            history["decision_date"]
-        )
+    history[
+        "decision_date"
+    ] = pd.to_datetime(
+        history[
+            "decision_date"
+        ]
     )
 
-    history["forecast_date"] = (
-        pd.to_datetime(
-            history["forecast_date"]
-        )
+    history[
+        "forecast_date"
+    ] = pd.to_datetime(
+        history[
+            "forecast_date"
+        ]
     )
 
-    history["recorded_at"] = (
-        pd.to_datetime(
-            history["recorded_at"],
-            utc=True,
-        )
+    history[
+        "recorded_at"
+    ] = pd.to_datetime(
+        history[
+            "recorded_at"
+        ],
+        utc=True,
     )
 
-    history["market_date"] = (
-        pd.to_datetime(
-            history["market_date"]
-        )
+    history[
+        "market_date"
+    ] = pd.to_datetime(
+        history[
+            "market_date"
+        ]
     )
 
-    history["labour_release_date"] = (
-        pd.to_datetime(
-            history[
-                "labour_release_date"
-            ]
-        )
+    history[
+        "labour_release_date"
+    ] = pd.to_datetime(
+        history[
+            "labour_release_date"
+        ]
     )
 
     history[
@@ -641,20 +771,24 @@ def load_live_forecast_history(
         ]
     )
 
-    history = history.sort_values(
-        [
-            "decision_date",
-            "horizon_days",
-        ],
-        ascending=[
-            False,
-            False,
-        ],
+    history = (
+        history.sort_values(
+            [
+                "decision_date",
+                "horizon_days",
+            ],
+            ascending=[
+                False,
+                False,
+            ],
+        )
     )
 
     forecasts = []
 
-    for _, row in history.iterrows():
+    for _, row in (
+        history.iterrows()
+    ):
         forecasts.append(
             LiveForecastRecord(
                 decision_date=(
@@ -707,10 +841,12 @@ def load_live_forecast_history(
                         "market_date"
                     ].date()
                 ),
-                bank_bill_90d_pct=float(
-                    row[
-                        "bank_bill_90d_pct"
-                    ]
+                bank_bill_90d_pct=(
+                    float(
+                        row[
+                            "bank_bill_90d_pct"
+                        ]
+                    )
                 ),
                 labour_release_date=(
                     row[
@@ -731,7 +867,9 @@ def load_live_forecast_history(
         )
 
     return ForecastHistoryResponse(
-        count=len(forecasts),
+        count=len(
+            forecasts
+        ),
         forecasts=forecasts,
     )
 
@@ -752,20 +890,33 @@ def root() -> dict:
             MODEL_VERSION
         ),
         "endpoints": {
-            "health": "/health",
-            "data_status": "/data-status",
-            "forecast": "/forecast",
-            "next_meeting": "/next-meeting",
+            "health": (
+                "/health"
+            ),
+            "data_status": (
+                "/data-status"
+            ),
+            "next_meeting": (
+                "/next-meeting"
+            ),
+            "forecast": (
+                "/forecast"
+            ),
             "forecast_history": (
                 "/forecast-history"
             ),
             "forecast_performance": (
                 "/forecast-performance"
             ),
+            "forecast_explanation": (
+                "/forecast-explanation"
+            ),
             "mortgage_impact": (
                 "/mortgage/impact"
             ),
-            "docs": "/docs",
+            "docs": (
+                "/docs"
+            ),
         },
     }
 
@@ -782,8 +933,10 @@ def health() -> dict:
         "model_version": (
             MODEL_VERSION
         ),
-        "supported_horizons": sorted(
-            SUPPORTED_HORIZONS
+        "supported_horizons": (
+            sorted(
+                SUPPORTED_HORIZONS
+            )
         ),
     }
 
@@ -795,16 +948,22 @@ def health() -> dict:
 
 @app.get(
     "/data-status",
-    response_model=DataStatusResponse,
+    response_model=(
+        DataStatusResponse
+    ),
 )
-def data_status() -> DataStatusResponse:
+def data_status(
+) -> DataStatusResponse:
     try:
-        return build_data_status()
+        return (
+            build_data_status()
+        )
 
     except (
         FileNotFoundError,
         ValueError,
         KeyError,
+        pd.errors.ParserError,
     ) as exc:
         raise HTTPException(
             status_code=503,
@@ -816,18 +975,61 @@ def data_status() -> DataStatusResponse:
 
 
 # ============================================================
+# NEXT MEETING
+# ============================================================
+
+
+@app.get(
+    "/next-meeting",
+    response_model=(
+        NextMeetingResponse
+    ),
+)
+def next_meeting(
+) -> NextMeetingResponse:
+    try:
+        result = (
+            get_next_meeting()
+        )
+
+        return (
+            NextMeetingResponse(
+                **result
+            )
+        )
+
+    except (
+        FileNotFoundError,
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "RBA meeting schedule "
+                f"unavailable: {exc}"
+            ),
+        ) from exc
+
+
+# ============================================================
 # FORECAST HISTORY ENDPOINT
 # ============================================================
 
 
 @app.get(
     "/forecast-history",
-    response_model=ForecastHistoryResponse,
+    response_model=(
+        ForecastHistoryResponse
+    ),
 )
 def forecast_history(
 ) -> ForecastHistoryResponse:
     try:
-        return load_live_forecast_history()
+        return (
+            load_live_forecast_history()
+        )
 
     except (
         ValueError,
@@ -837,8 +1039,8 @@ def forecast_history(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Forecast history unavailable: "
-                f"{exc}"
+                "Forecast history "
+                f"unavailable: {exc}"
             ),
         ) from exc
 
@@ -850,7 +1052,9 @@ def forecast_history(
 
 @app.get(
     "/forecast-performance",
-    response_model=ForecastPerformanceResponse,
+    response_model=(
+        ForecastPerformanceResponse
+    ),
 )
 def forecast_performance(
 ) -> ForecastPerformanceResponse:
@@ -859,8 +1063,10 @@ def forecast_performance(
             calculate_live_performance()
         )
 
-        return ForecastPerformanceResponse(
-            **result
+        return (
+            ForecastPerformanceResponse(
+                **result
+            )
         )
 
     except (
@@ -884,7 +1090,9 @@ def forecast_performance(
 
 @app.get(
     "/mortgage/impact",
-    response_model=MortgageImpactResponse,
+    response_model=(
+        MortgageImpactResponse
+    ),
 )
 def mortgage_impact(
     balance: float,
@@ -893,23 +1101,27 @@ def mortgage_impact(
     rate_change_pct_points: float,
 ) -> MortgageImpactResponse:
     try:
-        result = calculate_mortgage_impact(
-            balance=balance,
-            current_rate_pct=(
-                current_rate_pct
-            ),
-            remaining_years=(
-                remaining_years
-            ),
-            rate_change_pct_points=(
-                rate_change_pct_points
-            ),
+        result = (
+            calculate_mortgage_impact(
+                balance=balance,
+                current_rate_pct=(
+                    current_rate_pct
+                ),
+                remaining_years=(
+                    remaining_years
+                ),
+                rate_change_pct_points=(
+                    rate_change_pct_points
+                ),
+            )
         )
 
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail=str(
+                exc
+            ),
         ) from exc
 
     return MortgageImpactResponse(
@@ -945,13 +1157,18 @@ def mortgage_impact(
 
 @app.get(
     "/forecast",
-    response_model=ForecastResponse,
+    response_model=(
+        ForecastResponse
+    ),
 )
 def forecast(
     decision_date: date,
     horizon: int,
 ) -> ForecastResponse:
-    if horizon not in SUPPORTED_HORIZONS:
+    if (
+        horizon
+        not in SUPPORTED_HORIZONS
+    ):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -976,31 +1193,41 @@ def forecast(
     ) as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail=str(
+                exc
+            ),
         ) from exc
 
     row = result.iloc[0]
 
     result_forecast_date = (
         pd.Timestamp(
-            row["forecast_date"]
+            row[
+                "forecast_date"
+            ]
         ).date()
     )
 
     result_market_date = (
         pd.Timestamp(
-            row["market_date"]
+            row[
+                "market_date"
+            ]
         ).date()
     )
 
     result_labour_release_date = (
         pd.Timestamp(
-            row["labour_release_date"]
+            row[
+                "labour_release_date"
+            ]
         ).date()
     )
 
     validate_live_forecast_freshness(
-        decision_date=decision_date,
+        decision_date=(
+            decision_date
+        ),
         forecast_date=(
             result_forecast_date
         ),
@@ -1013,9 +1240,13 @@ def forecast(
     )
 
     return ForecastResponse(
-        decision_date=row[
-            "decision_date"
-        ],
+        decision_date=(
+            pd.Timestamp(
+                row[
+                    "decision_date"
+                ]
+            ).date()
+        ),
         forecast_date=(
             result_forecast_date
         ),
@@ -1024,9 +1255,11 @@ def forecast(
                 "horizon_days"
             ]
         ),
-        prediction=row[
-            "prediction"
-        ],
+        prediction=str(
+            row[
+                "prediction"
+            ]
+        ),
         p_cut=float(
             row[
                 "p_cut"
@@ -1066,34 +1299,78 @@ def forecast(
             ).date()
         ),
     )
-    
+
+
 # ============================================================
-# RBA NEXT MEETING
+# FORECAST EXPLANATION
 # ============================================================
+
 
 @app.get(
-    "/next-meeting",
-    response_model=NextMeetingResponse,
+    "/forecast-explanation",
+    response_model=(
+        ForecastExplanationResponse
+    ),
 )
-def next_meeting(
-) -> NextMeetingResponse:
-    try:
-        result = get_next_meeting()
+def forecast_explanation(
+    decision_date: date,
+    horizon: int,
+) -> ForecastExplanationResponse:
+    """
+    Return the immutable explanation
+    stored when the genuine live forecast
+    was recorded.
 
-        return NextMeetingResponse(
-            **result
+    This endpoint does not rerun the model.
+    """
+
+    if (
+        horizon
+        not in SUPPORTED_HORIZONS
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unsupported horizon "
+                f"{horizon}. "
+                f"Supported horizons: "
+                f"{sorted(SUPPORTED_HORIZONS)}"
+            ),
         )
 
-    except (
-        FileNotFoundError,
-        ValueError,
-        KeyError,
-        pd.errors.ParserError,
-    ) as exc:
+    try:
+        explanation = (
+            get_stored_forecast_explanation(
+                decision_date=(
+                    decision_date
+                ),
+                horizon=horizon,
+            )
+        )
+
+    except ValueError as exc:
         raise HTTPException(
             status_code=503,
             detail=(
-                "RBA meeting schedule "
+                "Stored forecast "
+                "explanation is "
                 f"unavailable: {exc}"
             ),
         ) from exc
+
+    if explanation is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "No genuine live "
+                f"T-{horizon} forecast "
+                "has been recorded for "
+                f"{decision_date}."
+            ),
+        )
+
+    return (
+        ForecastExplanationResponse(
+            **explanation
+        )
+    )

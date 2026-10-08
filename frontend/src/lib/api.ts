@@ -1,0 +1,203 @@
+const API_URL =
+  process.env.RBA_API_URL ?? "https://rba-rate-watch.onrender.com";
+
+/* ============================================================
+   TYPES
+   ============================================================ */
+
+export type NextMeeting = {
+  decision_date: string;
+  days_until_decision: number;
+  t7_forecast_date: string;
+  t1_forecast_date: string;
+  t7_status: string;
+  t1_status: string;
+};
+
+export type DataStatus = {
+  status: string;
+  checked_at: string;
+  model_version: string;
+
+  rba: {
+    latest_effective_date: string;
+    cash_rate_pct: number;
+    latest_decision: string;
+    age_days: number;
+  };
+
+  market: {
+    latest_market_date: string;
+    bank_bill_90d_pct: number;
+    age_days: number;
+    stale: boolean;
+    max_age_days: number;
+  };
+
+  labour: {
+    latest_release_date: string;
+    reference_period_end: string;
+    unemployment_rate_sa: number;
+    age_days: number;
+    stale: boolean;
+    max_age_days: number;
+  };
+
+  models: {
+    horizon_days: number;
+    artifact: string;
+    available: boolean;
+  }[];
+};
+
+export type LiveForecast = {
+  decision_date: string;
+  forecast_date: string;
+  horizon_days: number;
+  recorded_at: string;
+
+  prediction: "CUT" | "HOLD" | "HIKE";
+
+  p_cut: number;
+  p_hold: number;
+  p_hike: number;
+
+  cash_rate: number;
+
+  market_date: string;
+  bank_bill_90d_pct: number;
+
+  labour_release_date: string;
+  labour_reference_period: string;
+
+  actual: string;
+};
+
+export type ForecastHistory = {
+  count: number;
+  forecasts: LiveForecast[];
+};
+
+export type HorizonPerformance = {
+  horizon_days: number;
+  resolved_forecasts: number;
+  accuracy: number | null;
+};
+
+export type ForecastPerformance = {
+  total_forecasts: number;
+  resolved_forecasts: number;
+  pending_forecasts: number;
+  overall_accuracy: number | null;
+  by_horizon: HorizonPerformance[];
+};
+
+export type ForecastSignalDirection =
+  | "supports_prediction"
+  | "pushes_against_prediction"
+  | "neutral";
+
+export type ForecastSignal = {
+  feature: string;
+  label: string;
+  unit: string;
+  value: number;
+  margin: number;
+  direction: ForecastSignalDirection;
+};
+
+export type ForecastExplanation = {
+  decision_date: string;
+  forecast_date: string;
+  horizon_days: number;
+  recorded_at: string;
+
+  prediction: "CUT" | "HOLD" | "HIKE";
+  runner_up: "CUT" | "HOLD" | "HIKE";
+
+  prediction_probability: number;
+  runner_up_probability: number;
+
+  logit_margin: number;
+
+  signals: ForecastSignal[];
+
+  model: {
+    artifact: string;
+    sha256: string;
+  };
+};
+
+/* ============================================================
+   GENERIC FETCH
+   ============================================================ */
+
+async function apiFetch<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `API request failed: ${response.status} ${response.statusText}`,
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+/* ============================================================
+   API FUNCTIONS
+   ============================================================ */
+
+export function getNextMeeting(): Promise<NextMeeting> {
+  return apiFetch<NextMeeting>("/next-meeting");
+}
+
+export function getDataStatus(): Promise<DataStatus> {
+  return apiFetch<DataStatus>("/data-status");
+}
+
+export function getForecastHistory(): Promise<ForecastHistory> {
+  return apiFetch<ForecastHistory>("/forecast-history");
+}
+
+export function getForecastPerformance(): Promise<ForecastPerformance> {
+  return apiFetch<ForecastPerformance>("/forecast-performance");
+}
+
+/**
+ * Returns the stored explanation for a genuine live
+ * T-7 or T-1 forecast.
+ *
+ * A 404 is expected before the forecast has actually
+ * been recorded, so it returns null instead of throwing.
+ */
+export async function getForecastExplanation(
+  decisionDate: string,
+  horizon: 1 | 7,
+): Promise<ForecastExplanation | null> {
+  const params = new URLSearchParams({
+    decision_date: decisionDate,
+    horizon: String(horizon),
+  });
+
+  const response = await fetch(
+    `${API_URL}/forecast-explanation?${params.toString()}`,
+    {
+      cache: "no-store",
+    },
+  );
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Forecast explanation request failed: ${response.status} ${response.statusText}`,
+    );
+  }
+
+  return (await response.json()) as ForecastExplanation;
+}
