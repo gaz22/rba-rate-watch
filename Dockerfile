@@ -9,6 +9,7 @@ COPY src ./src
 COPY models ./models
 COPY data/processed ./data/processed
 COPY data/forecasts ./data/forecasts
+COPY data/reference ./data/reference
 
 RUN pip install --no-cache-dir .
 
