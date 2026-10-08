@@ -41,6 +41,10 @@ from mortgage_rate_watch.mortgage.calculator import (
     calculate_mortgage_impact,
 )
 
+from mortgage_rate_watch.forecasting.narrative import (
+    generate_forecast_narrative,
+)
+
 
 MODEL_VERSION = "v0.5"
 
@@ -78,7 +82,21 @@ app = FastAPI(
 # RESPONSE MODELS
 # ============================================================
 
+class ForecastNarrativeResponse(
+    BaseModel
+):
+    decision_date: date
+    forecast_date: date
+    horizon_days: int
 
+    prediction: str
+    runner_up: str
+
+    narrative: str
+    llm_model: str
+
+    forecast_model_sha256: str
+    
 class ForecastSignal(BaseModel):
     feature: str
     label: str
@@ -305,6 +323,7 @@ async def http_exception_handler(
                     "/forecast-explanation",
                     "/mortgage/impact",
                     "/docs",
+                    "/forecast-narrative",
                 ],
             },
         )
@@ -917,6 +936,9 @@ def root() -> dict:
             "docs": (
                 "/docs"
             ),
+            "forecast_narrative": (
+                "/forecast-narrative"
+            ),
         },
     }
 
@@ -1373,4 +1395,115 @@ def forecast_explanation(
         ForecastExplanationResponse(
             **explanation
         )
+    )
+
+# ============================================================
+# FORECAST NARRATIVE
+# ============================================================
+
+
+@app.get(
+    "/forecast-narrative",
+    response_model=ForecastNarrativeResponse,
+)
+def forecast_narrative(
+    decision_date: date,
+    horizon: int,
+) -> ForecastNarrativeResponse:
+    """
+    Generate a grounded plain-English
+    narrative from a stored genuine live
+    forecast explanation.
+
+    The LLM does not rerun the forecasting
+    model and receives no external data.
+    """
+
+    if horizon not in SUPPORTED_HORIZONS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unsupported horizon "
+                f"{horizon}. "
+                f"Supported horizons: "
+                f"{sorted(SUPPORTED_HORIZONS)}"
+            ),
+        )
+
+    try:
+        explanation = (
+            get_stored_forecast_explanation(
+                decision_date=decision_date,
+                horizon=horizon,
+            )
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Stored forecast explanation "
+                f"is unavailable: {exc}"
+            ),
+        ) from exc
+
+    if explanation is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "No genuine live "
+                f"T-{horizon} forecast "
+                "has been recorded for "
+                f"{decision_date}."
+            ),
+        )
+
+    try:
+        result = generate_forecast_narrative(
+            explanation
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Forecast narrative "
+                "generation is unavailable."
+            ),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Forecast narrative "
+                "generation failed."
+            ),
+        ) from exc
+
+    return ForecastNarrativeResponse(
+        decision_date=(
+            explanation["decision_date"]
+        ),
+        forecast_date=(
+            explanation["forecast_date"]
+        ),
+        horizon_days=(
+            explanation["horizon_days"]
+        ),
+        prediction=(
+            explanation["prediction"]
+        ),
+        runner_up=(
+            explanation["runner_up"]
+        ),
+        narrative=(
+            result["narrative"]
+        ),
+        llm_model=(
+            result["model"]
+        ),
+        forecast_model_sha256=(
+            explanation["model"]["sha256"]
+        ),
     )

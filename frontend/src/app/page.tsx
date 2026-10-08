@@ -1,10 +1,13 @@
 import ForecastExplanationPanel from "@/components/forecast-explanation";
 import ForecastPanel from "@/components/forecast-panel";
+import ForecastPerformancePanel from "@/components/forecast-performance";
+import ForecastEvolution from "@/components/forecast-evolution";
 
 import {
   getDataStatus,
   getForecastExplanation,
   getForecastHistory,
+  getForecastPerformance,
   getNextMeeting,
 } from "@/lib/api";
 
@@ -19,16 +22,14 @@ function formatDate(value: string): string {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function statusLabel(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 export default async function Home() {
-  const [meeting, dataStatus, forecastHistory] = await Promise.all([
-    getNextMeeting(),
-    getDataStatus(),
-    getForecastHistory(),
-  ]);
+  const [meeting, dataStatus, forecastHistory, forecastPerformance] =
+    await Promise.all([
+      getNextMeeting(),
+      getDataStatus(),
+      getForecastHistory(),
+      getForecastPerformance(),
+    ]);
 
   const [t7Explanation, t1Explanation] = await Promise.all([
     getForecastExplanation(meeting.decision_date, 7),
@@ -62,8 +63,6 @@ export default async function Home() {
             ================================================== */}
 
         <section className="grid gap-6 md:grid-cols-2">
-          {/* Current cash rate */}
-
           <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <p className="text-sm font-medium text-zinc-500">
               Current cash rate
@@ -87,8 +86,6 @@ export default async function Home() {
             </p>
           </div>
 
-          {/* Next meeting */}
-
           <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <p className="text-sm font-medium text-zinc-500">
               Next RBA decision
@@ -105,7 +102,7 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-            LIVE FORECAST
+            MODEL FORECAST
             ================================================== */}
 
         <section className="mt-8">
@@ -116,7 +113,7 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-            EXPLANATIONS
+            EXPLANATION
             ================================================== */}
 
         <section className="mt-8">
@@ -148,61 +145,22 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-            FORECAST SCHEDULE
+          FORECAST EVOLUTION
+          ================================================== */}
+
+        <section className="mt-8">
+          <ForecastEvolution
+            decisionDate={meeting.decision_date}
+            forecasts={forecastHistory.forecasts}
+          />
+        </section>
+
+        {/* ==================================================
+            LIVE PERFORMANCE
             ================================================== */}
 
-        <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <div>
-            <p className="text-sm font-medium text-zinc-500">
-              Forecast schedule
-            </p>
-
-            <h2 className="mt-1 text-xl font-semibold tracking-tight text-zinc-950">
-              Upcoming forecast checkpoints
-            </h2>
-          </div>
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            {/* T-7 */}
-
-            <div className="rounded-xl bg-zinc-50 p-5">
-              <div className="flex items-center justify-between gap-4">
-                <p className="font-semibold text-zinc-900">T-7</p>
-
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-zinc-600 ring-1 ring-zinc-200">
-                  {statusLabel(meeting.t7_status)}
-                </span>
-              </div>
-
-              <p className="mt-3 text-lg font-medium text-zinc-950">
-                {formatDate(meeting.t7_forecast_date)}
-              </p>
-
-              <p className="mt-1 text-sm text-zinc-500">
-                Seven days before the scheduled RBA decision.
-              </p>
-            </div>
-
-            {/* T-1 */}
-
-            <div className="rounded-xl bg-zinc-50 p-5">
-              <div className="flex items-center justify-between gap-4">
-                <p className="font-semibold text-zinc-900">T-1</p>
-
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-zinc-600 ring-1 ring-zinc-200">
-                  {statusLabel(meeting.t1_status)}
-                </span>
-              </div>
-
-              <p className="mt-3 text-lg font-medium text-zinc-950">
-                {formatDate(meeting.t1_forecast_date)}
-              </p>
-
-              <p className="mt-1 text-sm text-zinc-500">
-                One day before the scheduled RBA decision.
-              </p>
-            </div>
-          </div>
+        <section className="mt-8">
+          <ForecastPerformancePanel performance={forecastPerformance} />
         </section>
 
         {/* ==================================================
@@ -299,7 +257,7 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-            METHODOLOGY NOTE
+            METHODOLOGY
             ================================================== */}
 
         <section className="mt-8 rounded-2xl border border-zinc-200 bg-zinc-100 p-6">
