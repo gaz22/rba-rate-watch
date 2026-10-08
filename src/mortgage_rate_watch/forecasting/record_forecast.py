@@ -10,6 +10,12 @@ from mortgage_rate_watch.config import (
 from mortgage_rate_watch.forecasting.explain import (
     build_prediction_explanation,
 )
+from mortgage_rate_watch.forecasting.explanation_history import (
+    get_stored_forecast_explanation,
+)
+from mortgage_rate_watch.forecasting.narrative import (
+    generate_forecast_narrative,
+)
 from mortgage_rate_watch.modeling.predict import (
     predict_meeting,
 )
@@ -66,6 +72,12 @@ HISTORY_COLUMNS = [
     "margin_unemployment_change_1m",
     "margin_unemployment_change_3m",
 
+    # Stored LLM narrative
+    "llm_narrative",
+    "llm_model",
+    "llm_generated_at",
+    "llm_prompt_version",
+
     # Outcome
     "actual",
 ]
@@ -78,6 +90,7 @@ DATE_COLUMNS = [
     "market_date",
     "labour_release_date",
     "labour_reference_period",
+    "llm_generated_at",
 ]
 
 
@@ -87,13 +100,18 @@ def load_history() -> pd.DataFrame:
             columns=HISTORY_COLUMNS
         )
 
-    if LIVE_FORECASTS_PATH.stat().st_size == 0:
+    if (
+        LIVE_FORECASTS_PATH
+        .stat()
+        .st_size
+        == 0
+    ):
         return pd.DataFrame(
             columns=HISTORY_COLUMNS
         )
 
     history = pd.read_csv(
-        LIVE_FORECASTS_PATH,
+        LIVE_FORECASTS_PATH
     )
 
     # Support older forecast-history schemas.
@@ -120,6 +138,139 @@ def load_history() -> pd.DataFrame:
     return history
 
 
+def _save_history(
+    history: pd.DataFrame,
+) -> None:
+    LIVE_FORECASTS_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    history = history.reindex(
+        columns=HISTORY_COLUMNS
+    )
+
+    history.to_csv(
+        LIVE_FORECASTS_PATH,
+        index=False,
+    )
+
+
+def _record_narrative(
+    history: pd.DataFrame,
+    decision_date: pd.Timestamp,
+    horizon: int,
+) -> pd.DataFrame:
+    """
+    Try to generate and persist the LLM
+    narrative.
+
+    Failure here must never invalidate or
+    remove the genuine ML forecast.
+    """
+
+    try:
+        stored_explanation = (
+            get_stored_forecast_explanation(
+                decision_date=(
+                    decision_date.date()
+                ),
+                horizon=horizon,
+            )
+        )
+
+        if stored_explanation is None:
+            raise ValueError(
+                "Stored explanation could "
+                "not be loaded."
+            )
+
+        result = (
+            generate_forecast_narrative(
+                stored_explanation
+            )
+        )
+
+        generated_at = datetime.now(
+            ZoneInfo(
+                "Australia/Sydney"
+            )
+        ).isoformat()
+
+        history_dates = pd.to_datetime(
+            history["decision_date"],
+            errors="coerce",
+        )
+
+        history_horizons = pd.to_numeric(
+            history["horizon_days"],
+            errors="coerce",
+        )
+
+        mask = (
+            (
+                history_dates.dt.date
+                == decision_date.date()
+            )
+            & (
+                history_horizons
+                == horizon
+            )
+        )
+
+        history.loc[
+            mask,
+            "llm_narrative",
+        ] = result["narrative"]
+
+        history.loc[
+            mask,
+            "llm_model",
+        ] = result["model"]
+
+        history.loc[
+            mask,
+            "llm_generated_at",
+        ] = generated_at
+
+        history.loc[
+            mask,
+            "llm_prompt_version",
+        ] = result[
+            "prompt_version"
+        ]
+
+        _save_history(
+            history
+        )
+
+        print(
+            "Stored grounded LLM narrative."
+        )
+        print(
+            f"LLM model: "
+            f"{result['model']}"
+        )
+        print(
+            f"Prompt version: "
+            f"{result['prompt_version']}"
+        )
+
+    except Exception as exc:
+        print()
+        print(
+            "Forecast was recorded, but "
+            "the optional LLM narrative "
+            "could not be generated."
+        )
+        print(
+            f"Narrative error: "
+            f"{type(exc).__name__}: {exc}"
+        )
+
+    return history
+
+
 def record_forecast(
     decision_date: pd.Timestamp,
     horizon: int,
@@ -142,7 +293,10 @@ def record_forecast(
     # Genuine-live rule:
     # the forecast may only be permanently
     # recorded on its actual forecast date.
-    if forecast_date.date() != today:
+    if (
+        forecast_date.date()
+        != today
+    ):
         print(
             f"Skipping T-{horizon} forecast "
             f"for {decision_date.date()}: "
@@ -156,17 +310,25 @@ def record_forecast(
 
     # Prevent duplicate immutable records.
     if not history.empty:
+        existing_dates = pd.to_datetime(
+            history["decision_date"],
+            errors="coerce",
+        )
+
+        existing_horizons = (
+            pd.to_numeric(
+                history["horizon_days"],
+                errors="coerce",
+            )
+        )
+
         existing = (
             (
-                history[
-                    "decision_date"
-                ].dt.date
+                existing_dates.dt.date
                 == decision_date.date()
             )
             & (
-                history[
-                    "horizon_days"
-                ]
+                existing_horizons
                 == horizon
             )
         )
@@ -275,10 +437,14 @@ def record_forecast(
             {
                 # Identity
                 "decision_date":
-                    row["decision_date"],
+                    row[
+                        "decision_date"
+                    ],
 
                 "forecast_date":
-                    row["forecast_date"],
+                    row[
+                        "forecast_date"
+                    ],
 
                 "horizon_days":
                     int(
@@ -292,31 +458,43 @@ def record_forecast(
 
                 # Prediction
                 "prediction":
-                    row["prediction"],
+                    row[
+                        "prediction"
+                    ],
 
                 "p_cut":
                     float(
-                        row["p_cut"]
+                        row[
+                            "p_cut"
+                        ]
                     ),
 
                 "p_hold":
                     float(
-                        row["p_hold"]
+                        row[
+                            "p_hold"
+                        ]
                     ),
 
                 "p_hike":
                     float(
-                        row["p_hike"]
+                        row[
+                            "p_hike"
+                        ]
                     ),
 
-                # Existing source snapshot
+                # Source snapshot
                 "cash_rate":
                     float(
-                        row["cash_rate"]
+                        row[
+                            "cash_rate"
+                        ]
                     ),
 
                 "market_date":
-                    row["market_date"],
+                    row[
+                        "market_date"
+                    ],
 
                 "bank_bill_90d_pct":
                     float(
@@ -403,7 +581,7 @@ def record_forecast(
                         "logit_margin"
                     ],
 
-                # Feature contribution margins
+                # Feature margins
                 "margin_bank_bill_spread":
                     feature_margins[
                         "bank_bill_spread"
@@ -434,18 +612,27 @@ def record_forecast(
                         "unemployment_change_3m"
                     ],
 
-                # Outcome is deliberately unknown
-                # when the forecast is recorded.
+                # LLM intentionally starts
+                # blank until forecast is safely
+                # written to disk.
+                "llm_narrative":
+                    pd.NA,
+
+                "llm_model":
+                    pd.NA,
+
+                "llm_generated_at":
+                    pd.NA,
+
+                "llm_prompt_version":
+                    pd.NA,
+
+                # Outcome deliberately unknown.
                 "actual":
                     "PENDING",
             }
         ],
         columns=HISTORY_COLUMNS,
-    )
-
-    LIVE_FORECASTS_PATH.parent.mkdir(
-        parents=True,
-        exist_ok=True,
     )
 
     updated = pd.concat(
@@ -456,13 +643,14 @@ def record_forecast(
         ignore_index=True,
     )
 
-    updated = updated.reindex(
-        columns=HISTORY_COLUMNS
-    )
+    # ---------------------------------------------------------
+    # IMPORTANT:
+    # Save the genuine ML forecast BEFORE
+    # attempting any external LLM request.
+    # ---------------------------------------------------------
 
-    updated.to_csv(
-        LIVE_FORECASTS_PATH,
-        index=False,
+    _save_history(
+        updated
     )
 
     print()
@@ -501,6 +689,16 @@ def record_forecast(
     print(
         "Logit margin: "
         f"{explanation['logit_margin']:+.4f}"
+    )
+
+    # ---------------------------------------------------------
+    # Optional LLM presentation layer
+    # ---------------------------------------------------------
+
+    _record_narrative(
+        history=updated,
+        decision_date=decision_date,
+        horizon=horizon,
     )
 
     return True

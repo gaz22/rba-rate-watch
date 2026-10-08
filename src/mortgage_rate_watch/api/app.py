@@ -24,10 +24,13 @@ from mortgage_rate_watch.config import (
 
 from mortgage_rate_watch.forecasting.explanation_history import (
     get_stored_forecast_explanation,
+    get_stored_forecast_narrative,
 )
+
 from mortgage_rate_watch.forecasting.performance import (
     calculate_live_performance,
 )
+
 from mortgage_rate_watch.forecasting.schedule import (
     get_next_meeting,
 )
@@ -39,10 +42,6 @@ from mortgage_rate_watch.modeling.predict import (
 
 from mortgage_rate_watch.mortgage.calculator import (
     calculate_mortgage_impact,
-)
-
-from mortgage_rate_watch.forecasting.narrative import (
-    generate_forecast_narrative,
 )
 
 
@@ -82,21 +81,7 @@ app = FastAPI(
 # RESPONSE MODELS
 # ============================================================
 
-class ForecastNarrativeResponse(
-    BaseModel
-):
-    decision_date: date
-    forecast_date: date
-    horizon_days: int
 
-    prediction: str
-    runner_up: str
-
-    narrative: str
-    llm_model: str
-
-    forecast_model_sha256: str
-    
 class ForecastSignal(BaseModel):
     feature: str
     label: str
@@ -136,7 +121,28 @@ class ForecastExplanationResponse(
     model: ForecastExplanationModel
 
 
-class NextMeetingResponse(BaseModel):
+class ForecastNarrativeResponse(
+    BaseModel
+):
+    decision_date: date
+    forecast_date: date
+    horizon_days: int
+
+    prediction: str
+    runner_up: str
+
+    narrative: str
+
+    llm_model: str
+    llm_generated_at: datetime
+    llm_prompt_version: str
+
+    forecast_model_sha256: str
+
+
+class NextMeetingResponse(
+    BaseModel
+):
     decision_date: date
     days_until_decision: int
 
@@ -162,7 +168,9 @@ class MortgageImpactResponse(
     annual_change: float
 
 
-class ForecastResponse(BaseModel):
+class ForecastResponse(
+    BaseModel
+):
     decision_date: date
     forecast_date: date
     horizon_days: int
@@ -182,14 +190,18 @@ class ForecastResponse(BaseModel):
     labour_reference_period: date
 
 
-class RBADataStatus(BaseModel):
+class RBADataStatus(
+    BaseModel
+):
     latest_effective_date: date
     cash_rate_pct: float
     latest_decision: str
     age_days: int
 
 
-class MarketDataStatus(BaseModel):
+class MarketDataStatus(
+    BaseModel
+):
     latest_market_date: date
     bank_bill_90d_pct: float
 
@@ -198,7 +210,9 @@ class MarketDataStatus(BaseModel):
     max_age_days: int
 
 
-class LabourDataStatus(BaseModel):
+class LabourDataStatus(
+    BaseModel
+):
     latest_release_date: date
     reference_period_end: date
 
@@ -209,13 +223,17 @@ class LabourDataStatus(BaseModel):
     max_age_days: int
 
 
-class ModelArtifactStatus(BaseModel):
+class ModelArtifactStatus(
+    BaseModel
+):
     horizon_days: int
     artifact: str
     available: bool
 
 
-class DataStatusResponse(BaseModel):
+class DataStatusResponse(
+    BaseModel
+):
     status: str
     checked_at: datetime
     model_version: str
@@ -229,7 +247,9 @@ class DataStatusResponse(BaseModel):
     ]
 
 
-class LiveForecastRecord(BaseModel):
+class LiveForecastRecord(
+    BaseModel
+):
     decision_date: date
     forecast_date: date
     horizon_days: int
@@ -262,7 +282,9 @@ class ForecastHistoryResponse(
     ]
 
 
-class HorizonPerformance(BaseModel):
+class HorizonPerformance(
+    BaseModel
+):
     horizon_days: int
     resolved_forecasts: int
     accuracy: float | None
@@ -295,9 +317,9 @@ async def http_exception_handler(
     exc: StarletteHTTPException,
 ):
     """
-    Preserve meaningful endpoint-level 404
-    errors while providing a nicer response
-    for genuinely unknown routes.
+    Preserve endpoint-specific HTTP errors
+    while providing a useful response for
+    genuinely unknown routes.
     """
 
     if (
@@ -310,8 +332,10 @@ async def http_exception_handler(
                 "detail": (
                     "Route not found."
                 ),
-                "path": request.url.path,
-                "docs": "/docs",
+                "path":
+                    request.url.path,
+                "docs":
+                    "/docs",
                 "available_endpoints": [
                     "/",
                     "/health",
@@ -321,9 +345,9 @@ async def http_exception_handler(
                     "/forecast-history",
                     "/forecast-performance",
                     "/forecast-explanation",
+                    "/forecast-narrative",
                     "/mortgage/impact",
                     "/docs",
-                    "/forecast-narrative",
                 ],
             },
         )
@@ -331,7 +355,8 @@ async def http_exception_handler(
     return JSONResponse(
         status_code=exc.status_code,
         content={
-            "detail": exc.detail,
+            "detail":
+                exc.detail,
         },
         headers=exc.headers,
     )
@@ -495,15 +520,21 @@ def build_data_status(
         market_stale
         or labour_stale
     ):
-        overall_status = "stale"
+        overall_status = (
+            "stale"
+        )
 
     else:
-        overall_status = "ok"
+        overall_status = (
+            "ok"
+        )
 
     return DataStatusResponse(
         status=overall_status,
         checked_at=now,
-        model_version=MODEL_VERSION,
+        model_version=(
+            MODEL_VERSION
+        ),
 
         rba=RBADataStatus(
             latest_effective_date=(
@@ -566,7 +597,8 @@ def build_data_status(
 # ============================================================
 
 
-def get_sydney_today() -> date:
+def get_sydney_today(
+) -> date:
     return datetime.now(
         ZoneInfo(
             "Australia/Sydney"
@@ -588,9 +620,14 @@ def validate_live_forecast_freshness(
     sufficiently fresh market and labour data.
     """
 
-    today = get_sydney_today()
+    today = (
+        get_sydney_today()
+    )
 
-    if decision_date < today:
+    if (
+        decision_date
+        < today
+    ):
         return
 
     market_age_days = (
@@ -611,16 +648,17 @@ def validate_live_forecast_freshness(
     ):
         stale_sources.append(
             {
-                "source": "market",
-                "latest_date": (
-                    market_date.isoformat()
-                ),
-                "age_days": (
-                    market_age_days
-                ),
-                "max_age_days": (
-                    MARKET_MAX_AGE_DAYS
-                ),
+                "source":
+                    "market",
+
+                "latest_date":
+                    market_date.isoformat(),
+
+                "age_days":
+                    market_age_days,
+
+                "max_age_days":
+                    MARKET_MAX_AGE_DAYS,
             }
         )
 
@@ -630,17 +668,18 @@ def validate_live_forecast_freshness(
     ):
         stale_sources.append(
             {
-                "source": "labour",
-                "latest_date": (
+                "source":
+                    "labour",
+
+                "latest_date":
                     labour_release_date
-                    .isoformat()
-                ),
-                "age_days": (
-                    labour_age_days
-                ),
-                "max_age_days": (
-                    LABOUR_MAX_AGE_DAYS
-                ),
+                    .isoformat(),
+
+                "age_days":
+                    labour_age_days,
+
+                "max_age_days":
+                    LABOUR_MAX_AGE_DAYS,
             }
         )
 
@@ -653,17 +692,17 @@ def validate_live_forecast_freshness(
                     "because required input "
                     "data is stale."
                 ),
-                "decision_date": (
+
+                "decision_date":
                     decision_date
-                    .isoformat()
-                ),
-                "forecast_date": (
+                    .isoformat(),
+
+                "forecast_date":
                     forecast_date
-                    .isoformat()
-                ),
-                "stale_sources": (
-                    stale_sources
-                ),
+                    .isoformat(),
+
+                "stale_sources":
+                    stale_sources,
             },
         )
 
@@ -815,68 +854,79 @@ def load_live_forecast_history(
                         "decision_date"
                     ].date()
                 ),
+
                 forecast_date=(
                     row[
                         "forecast_date"
                     ].date()
                 ),
+
                 horizon_days=int(
                     row[
                         "horizon_days"
                     ]
                 ),
+
                 recorded_at=(
                     row[
                         "recorded_at"
                     ].to_pydatetime()
                 ),
+
                 prediction=str(
                     row[
                         "prediction"
                     ]
                 ),
+
                 p_cut=float(
                     row[
                         "p_cut"
                     ]
                 ),
+
                 p_hold=float(
                     row[
                         "p_hold"
                     ]
                 ),
+
                 p_hike=float(
                     row[
                         "p_hike"
                     ]
                 ),
+
                 cash_rate=float(
                     row[
                         "cash_rate"
                     ]
                 ),
+
                 market_date=(
                     row[
                         "market_date"
                     ].date()
                 ),
-                bank_bill_90d_pct=(
-                    float(
-                        row[
-                            "bank_bill_90d_pct"
-                        ]
-                    )
+
+                bank_bill_90d_pct=float(
+                    row[
+                        "bank_bill_90d_pct"
+                    ]
                 ),
+
                 labour_release_date=(
                     row[
                         "labour_release_date"
                     ].date()
                 ),
+
                 labour_reference_period=(
                     row[
                         "labour_reference_period"
                     ].date()
                 ),
+
                 actual=str(
                     row[
                         "actual"
@@ -904,41 +954,43 @@ def root() -> dict:
         "name": (
             "RBA Mortgage Rate Watch"
         ),
-        "status": "ok",
-        "model_version": (
-            MODEL_VERSION
-        ),
+
+        "status":
+            "ok",
+
+        "model_version":
+            MODEL_VERSION,
+
         "endpoints": {
-            "health": (
-                "/health"
-            ),
-            "data_status": (
-                "/data-status"
-            ),
-            "next_meeting": (
-                "/next-meeting"
-            ),
-            "forecast": (
-                "/forecast"
-            ),
-            "forecast_history": (
-                "/forecast-history"
-            ),
-            "forecast_performance": (
-                "/forecast-performance"
-            ),
-            "forecast_explanation": (
-                "/forecast-explanation"
-            ),
-            "mortgage_impact": (
-                "/mortgage/impact"
-            ),
-            "docs": (
-                "/docs"
-            ),
-            "forecast_narrative": (
-                "/forecast-narrative"
-            ),
+            "health":
+                "/health",
+
+            "data_status":
+                "/data-status",
+
+            "next_meeting":
+                "/next-meeting",
+
+            "forecast":
+                "/forecast",
+
+            "forecast_history":
+                "/forecast-history",
+
+            "forecast_performance":
+                "/forecast-performance",
+
+            "forecast_explanation":
+                "/forecast-explanation",
+
+            "forecast_narrative":
+                "/forecast-narrative",
+
+            "mortgage_impact":
+                "/mortgage/impact",
+
+            "docs":
+                "/docs",
         },
     }
 
@@ -951,15 +1003,16 @@ def root() -> dict:
 @app.get("/health")
 def health() -> dict:
     return {
-        "status": "ok",
-        "model_version": (
-            MODEL_VERSION
-        ),
-        "supported_horizons": (
+        "status":
+            "ok",
+
+        "model_version":
+            MODEL_VERSION,
+
+        "supported_horizons":
             sorted(
                 SUPPORTED_HORIZONS
-            )
-        ),
+            ),
     }
 
 
@@ -1126,12 +1179,15 @@ def mortgage_impact(
         result = (
             calculate_mortgage_impact(
                 balance=balance,
+
                 current_rate_pct=(
                     current_rate_pct
                 ),
+
                 remaining_years=(
                     remaining_years
                 ),
+
                 rate_change_pct_points=(
                     rate_change_pct_points
                 ),
@@ -1147,25 +1203,33 @@ def mortgage_impact(
         ) from exc
 
     return MortgageImpactResponse(
-        balance=result.balance,
+        balance=
+            result.balance,
+
         current_rate_pct=(
             result.current_rate_pct
         ),
+
         new_rate_pct=(
             result.new_rate_pct
         ),
+
         remaining_years=(
             result.remaining_years
         ),
+
         current_monthly_payment=(
             result.current_monthly_payment
         ),
+
         new_monthly_payment=(
             result.new_monthly_payment
         ),
+
         monthly_change=(
             result.monthly_change
         ),
+
         annual_change=(
             result.annual_change
         ),
@@ -1220,7 +1284,9 @@ def forecast(
             ),
         ) from exc
 
-    row = result.iloc[0]
+    row = (
+        result.iloc[0]
+    )
 
     result_forecast_date = (
         pd.Timestamp(
@@ -1250,12 +1316,15 @@ def forecast(
         decision_date=(
             decision_date
         ),
+
         forecast_date=(
             result_forecast_date
         ),
+
         market_date=(
             result_market_date
         ),
+
         labour_release_date=(
             result_labour_release_date
         ),
@@ -1269,50 +1338,61 @@ def forecast(
                 ]
             ).date()
         ),
+
         forecast_date=(
             result_forecast_date
         ),
+
         horizon_days=int(
             row[
                 "horizon_days"
             ]
         ),
+
         prediction=str(
             row[
                 "prediction"
             ]
         ),
+
         p_cut=float(
             row[
                 "p_cut"
             ]
         ),
+
         p_hold=float(
             row[
                 "p_hold"
             ]
         ),
+
         p_hike=float(
             row[
                 "p_hike"
             ]
         ),
+
         cash_rate=float(
             row[
                 "cash_rate"
             ]
         ),
+
         market_date=(
             result_market_date
         ),
+
         bank_bill_90d_pct=float(
             row[
                 "bank_bill_90d_pct"
             ]
         ),
+
         labour_release_date=(
             result_labour_release_date
         ),
+
         labour_reference_period=(
             pd.Timestamp(
                 row[
@@ -1339,9 +1419,9 @@ def forecast_explanation(
     horizon: int,
 ) -> ForecastExplanationResponse:
     """
-    Return the immutable explanation
-    stored when the genuine live forecast
-    was recorded.
+    Return the immutable deterministic
+    explanation stored when the genuine live
+    forecast was recorded.
 
     This endpoint does not rerun the model.
     """
@@ -1380,7 +1460,9 @@ def forecast_explanation(
             ),
         ) from exc
 
-    if explanation is None:
+    if (
+        explanation is None
+    ):
         raise HTTPException(
             status_code=404,
             detail=(
@@ -1397,6 +1479,7 @@ def forecast_explanation(
         )
     )
 
+
 # ============================================================
 # FORECAST NARRATIVE
 # ============================================================
@@ -1404,22 +1487,31 @@ def forecast_explanation(
 
 @app.get(
     "/forecast-narrative",
-    response_model=ForecastNarrativeResponse,
+    response_model=(
+        ForecastNarrativeResponse
+    ),
 )
 def forecast_narrative(
     decision_date: date,
     horizon: int,
 ) -> ForecastNarrativeResponse:
     """
-    Generate a grounded plain-English
-    narrative from a stored genuine live
-    forecast explanation.
+    Return the immutable LLM narrative stored
+    with a genuine live forecast.
 
-    The LLM does not rerun the forecasting
-    model and receives no external data.
+    This endpoint is read-only.
+
+    It does NOT:
+    - rerun the forecasting model
+    - call Groq
+    - regenerate the narrative
+    - fetch external economic information
     """
 
-    if horizon not in SUPPORTED_HORIZONS:
+    if (
+        horizon
+        not in SUPPORTED_HORIZONS
+    ):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -1431,9 +1523,11 @@ def forecast_narrative(
         )
 
     try:
-        explanation = (
-            get_stored_forecast_explanation(
-                decision_date=decision_date,
+        narrative = (
+            get_stored_forecast_narrative(
+                decision_date=(
+                    decision_date
+                ),
                 horizon=horizon,
             )
         )
@@ -1442,12 +1536,12 @@ def forecast_narrative(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Stored forecast explanation "
+                "Stored forecast narrative "
                 f"is unavailable: {exc}"
             ),
         ) from exc
 
-    if explanation is None:
+    if narrative is None:
         raise HTTPException(
             status_code=404,
             detail=(
@@ -1458,52 +1552,8 @@ def forecast_narrative(
             ),
         )
 
-    try:
-        result = generate_forecast_narrative(
-            explanation
+    return (
+        ForecastNarrativeResponse(
+            **narrative
         )
-
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Forecast narrative "
-                "generation is unavailable."
-            ),
-        ) from exc
-
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Forecast narrative "
-                "generation failed."
-            ),
-        ) from exc
-
-    return ForecastNarrativeResponse(
-        decision_date=(
-            explanation["decision_date"]
-        ),
-        forecast_date=(
-            explanation["forecast_date"]
-        ),
-        horizon_days=(
-            explanation["horizon_days"]
-        ),
-        prediction=(
-            explanation["prediction"]
-        ),
-        runner_up=(
-            explanation["runner_up"]
-        ),
-        narrative=(
-            result["narrative"]
-        ),
-        llm_model=(
-            result["model"]
-        ),
-        forecast_model_sha256=(
-            explanation["model"]["sha256"]
-        ),
     )

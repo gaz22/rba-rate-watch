@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 from typing import Any
@@ -10,6 +12,7 @@ load_dotenv()
 
 
 DEFAULT_MODEL = "openai/gpt-oss-20b"
+PROMPT_VERSION = "v1"
 
 
 SYSTEM_PROMPT = """
@@ -68,57 +71,60 @@ Rules:
 12. Do not report logit margins unless they
     are necessary for clarity. Prefer plain
     English over model internals.
-    
-13. Express model probabilities as percentages
-    in prose. For example, 0.72 should be
-    written as 72%.
+
+13. Express model probabilities as
+    percentages in prose. For example, 0.72
+    should be written as 72%.
 
 Use plain English suitable for a public
 dashboard.
 """.strip()
 
+
 def build_narrative_evidence(
     explanation: dict[str, Any],
 ) -> dict[str, Any]:
     """
-    Build the only evidence the LLM is
+    Build the only evidence that the LLM is
     allowed to use.
-
-    The LLM never receives raw external news
-    or unrestricted economic context.
     """
 
     return {
-        "prediction": (
-            explanation["prediction"]
-        ),
-        "runner_up": (
-            explanation["runner_up"]
-        ),
-        "prediction_probability": (
+        "prediction":
+            explanation["prediction"],
+
+        "runner_up":
+            explanation["runner_up"],
+
+        "prediction_probability":
             explanation[
                 "prediction_probability"
-            ]
-        ),
-        "runner_up_probability": (
+            ],
+
+        "runner_up_probability":
             explanation[
                 "runner_up_probability"
-            ]
-        ),
-        "logit_margin": (
-            explanation[
-                "logit_margin"
-            ]
-        ),
+            ],
+
+        "logit_margin":
+            explanation["logit_margin"],
+
         "signals": [
             {
-                "label": signal["label"],
-                "value": signal["value"],
-                "unit": signal["unit"],
-                "margin": signal["margin"],
-                "direction": (
-                    signal["direction"]
-                ),
+                "label":
+                    signal["label"],
+
+                "value":
+                    signal["value"],
+
+                "unit":
+                    signal["unit"],
+
+                "margin":
+                    signal["margin"],
+
+                "direction":
+                    signal["direction"],
             }
             for signal
             in explanation["signals"]
@@ -168,9 +174,8 @@ def generate_forecast_narrative(
             messages=[
                 {
                     "role": "system",
-                    "content": (
-                        SYSTEM_PROMPT
-                    ),
+                    "content":
+                        SYSTEM_PROMPT,
                 },
                 {
                     "role": "user",
@@ -201,9 +206,13 @@ def generate_forecast_narrative(
             "Groq returned an empty narrative."
         )
 
-    narrative = content.strip()
-
     return {
-        "narrative": narrative,
-        "model": model,
+        "narrative":
+            content.strip(),
+
+        "model":
+            model,
+
+        "prompt_version":
+            PROMPT_VERSION,
     }

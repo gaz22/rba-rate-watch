@@ -89,11 +89,24 @@ for spec in FEATURE_SPECS:
     )
 
 
+NARRATIVE_COLUMNS = {
+    "llm_narrative",
+    "llm_model",
+    "llm_generated_at",
+    "llm_prompt_version",
+}
+
+
 def _load_history() -> pd.DataFrame:
     if not LIVE_FORECASTS_PATH.exists():
         return pd.DataFrame()
 
-    if LIVE_FORECASTS_PATH.stat().st_size == 0:
+    if (
+        LIVE_FORECASTS_PATH
+        .stat()
+        .st_size
+        == 0
+    ):
         return pd.DataFrame()
 
     try:
@@ -106,46 +119,12 @@ def _load_history() -> pd.DataFrame:
     return history
 
 
-def _direction(
-    margin: float,
-) -> str:
-    if margin > 0:
-        return "supports_prediction"
-
-    if margin < 0:
-        return "pushes_against_prediction"
-
-    return "neutral"
-
-
-def get_stored_forecast_explanation(
+def _matching_forecasts(
+    history: pd.DataFrame,
     decision_date: date,
     horizon: int,
-) -> dict | None:
-    """
-    Return the immutable explanation stored
-    with a genuine live forecast.
-
-    This function deliberately does NOT
-    run the model again.
-    """
-
-    history = _load_history()
-
-    if history.empty:
-        return None
-
-    missing_columns = (
-        REQUIRED_COLUMNS
-        - set(history.columns)
-    )
-
-    if missing_columns:
-        raise ValueError(
-            "Live forecast history is "
-            "missing explanation columns: "
-            f"{sorted(missing_columns)}"
-        )
+) -> pd.DataFrame:
+    history = history.copy()
 
     history[
         "decision_date"
@@ -183,18 +162,83 @@ def get_stored_forecast_explanation(
         )
     ].copy()
 
-    if match.empty:
-        return None
-
-    # Duplicate rows should never exist,
-    # but if corrupted history contains more
-    # than one, prefer the earliest immutable
-    # record rather than a later replacement.
-    if "recorded_at" in match.columns:
+    if (
+        not match.empty
+        and "recorded_at"
+        in match.columns
+    ):
         match = match.sort_values(
             "recorded_at",
             ascending=True,
         )
+
+    return match
+
+
+def _direction(
+    margin: float,
+) -> str:
+    if margin > 0:
+        return "supports_prediction"
+
+    if margin < 0:
+        return "pushes_against_prediction"
+
+    return "neutral"
+
+
+def _missing_or_blank(
+    value: object,
+) -> bool:
+    if pd.isna(value):
+        return True
+
+    if (
+        isinstance(value, str)
+        and not value.strip()
+    ):
+        return True
+
+    return False
+
+
+def get_stored_forecast_explanation(
+    decision_date: date,
+    horizon: int,
+) -> dict | None:
+    """
+    Return the immutable explanation stored
+    with a genuine live forecast.
+
+    This deliberately does NOT rerun the
+    forecasting model.
+    """
+
+    history = _load_history()
+
+    if history.empty:
+        return None
+
+    missing_columns = (
+        REQUIRED_COLUMNS
+        - set(history.columns)
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "Live forecast history is "
+            "missing explanation columns: "
+            f"{sorted(missing_columns)}"
+        )
+
+    match = _matching_forecasts(
+        history=history,
+        decision_date=decision_date,
+        horizon=horizon,
+    )
+
+    if match.empty:
+        return None
 
     row = match.iloc[0]
 
@@ -220,7 +264,7 @@ def get_stored_forecast_explanation(
         column
         for column
         in explanation_columns
-        if pd.isna(
+        if _missing_or_blank(
             row[column]
         )
     ]
@@ -271,7 +315,6 @@ def get_stored_forecast_explanation(
             }
         )
 
-    # Strongest local effects first.
     signals.sort(
         key=lambda signal: abs(
             signal["margin"]
@@ -357,4 +400,159 @@ def get_stored_forecast_explanation(
                     ]
                 ),
         },
+    }
+
+
+def get_stored_forecast_narrative(
+    decision_date: date,
+    horizon: int,
+) -> dict | None:
+    """
+    Return the LLM narrative stored with a
+    genuine live forecast.
+
+    This function never calls an LLM.
+
+    None means that no genuine live forecast
+    exists for the requested meeting/horizon.
+
+    A ValueError means a forecast exists but
+    its stored narrative is unavailable or
+    incomplete.
+    """
+
+    history = _load_history()
+
+    if history.empty:
+        return None
+
+    identity_columns = {
+        "decision_date",
+        "forecast_date",
+        "horizon_days",
+        "prediction",
+        "runner_up",
+        "model_sha256",
+    }
+
+    missing_identity = (
+        identity_columns
+        - set(history.columns)
+    )
+
+    if missing_identity:
+        raise ValueError(
+            "Live forecast history is "
+            "missing required columns: "
+            f"{sorted(missing_identity)}"
+        )
+
+    match = _matching_forecasts(
+        history=history,
+        decision_date=decision_date,
+        horizon=horizon,
+    )
+
+    if match.empty:
+        return None
+
+    missing_columns = (
+        NARRATIVE_COLUMNS
+        - set(history.columns)
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "Stored live forecast does not "
+            "support LLM narratives: "
+            f"{sorted(missing_columns)}"
+        )
+
+    row = match.iloc[0]
+
+    missing_values = [
+        column
+        for column
+        in sorted(
+            NARRATIVE_COLUMNS
+        )
+        if _missing_or_blank(
+            row[column]
+        )
+    ]
+
+    if missing_values:
+        raise ValueError(
+            "A genuine live forecast exists, "
+            "but its stored LLM narrative is "
+            "not available: "
+            f"{missing_values}"
+        )
+
+    return {
+        "decision_date":
+            row[
+                "decision_date"
+            ].date(),
+
+        "forecast_date":
+            row[
+                "forecast_date"
+            ].date(),
+
+        "horizon_days":
+            int(
+                row[
+                    "horizon_days"
+                ]
+            ),
+
+        "prediction":
+            str(
+                row[
+                    "prediction"
+                ]
+            ),
+
+        "runner_up":
+            str(
+                row[
+                    "runner_up"
+                ]
+            ),
+
+        "narrative":
+            str(
+                row[
+                    "llm_narrative"
+                ]
+            ),
+
+        "llm_model":
+            str(
+                row[
+                    "llm_model"
+                ]
+            ),
+
+        "llm_generated_at":
+            str(
+                row[
+                    "llm_generated_at"
+                ]
+            ),
+
+        "llm_prompt_version":
+            str(
+                row[
+                    "llm_prompt_version"
+                ]
+            ),
+
+        "forecast_model_sha256":
+            str(
+                row[
+                    "model_sha256"
+                ]
+            ),
     }
