@@ -37,3 +37,5 @@ models/*.joblib
 # Keep production models used by the API
 !models/rate_direction_v05_h1.joblib
 !models/rate_direction_v05_h7.joblib
+# Historical RBA decision statements used by the historical analysis API
+!data/processed/rba_decision_statements.csv

@@ -2,12 +2,17 @@ import ForecastExplanationPanel from "@/components/forecast-explanation";
 import ForecastPanel from "@/components/forecast-panel";
 import ForecastPerformancePanel from "@/components/forecast-performance";
 import ForecastEvolution from "@/components/forecast-evolution";
+import ForecastNarrativePanel from "@/components/forecast-narrative";
+import HistoricalDecisionAnalysis from "@/components/historical-decision-analysis";
 
 import {
   getDataStatus,
   getForecastExplanation,
   getForecastHistory,
+  getForecastNarrative,
   getForecastPerformance,
+  getHistoricalDecisionRationale,
+  getHistoricalDecisions,
   getNextMeeting,
 } from "@/lib/api";
 
@@ -23,18 +28,35 @@ function formatDate(value: string): string {
 }
 
 export default async function Home() {
-  const [meeting, dataStatus, forecastHistory, forecastPerformance] =
+  const [
+    meeting,
+    dataStatus,
+    forecastHistory,
+    forecastPerformance,
+    historicalDecisions,
+  ] = await Promise.all([
+    getNextMeeting(),
+    getDataStatus(),
+    getForecastHistory(),
+    getForecastPerformance(),
+    getHistoricalDecisions(),
+  ]);
+
+  const [t7Explanation, t1Explanation, t7Narrative, t1Narrative] =
     await Promise.all([
-      getNextMeeting(),
-      getDataStatus(),
-      getForecastHistory(),
-      getForecastPerformance(),
+      getForecastExplanation(meeting.decision_date, 7),
+      getForecastExplanation(meeting.decision_date, 1),
+      getForecastNarrative(meeting.decision_date, 7),
+      getForecastNarrative(meeting.decision_date, 1),
     ]);
 
-  const [t7Explanation, t1Explanation] = await Promise.all([
-    getForecastExplanation(meeting.decision_date, 7),
-    getForecastExplanation(meeting.decision_date, 1),
-  ]);
+  const latestHistoricalDecision = historicalDecisions.decisions[0] ?? null;
+
+  const initialHistoricalRationale = latestHistoricalDecision
+    ? await getHistoricalDecisionRationale(
+        latestHistoricalDecision.announcement_date,
+      )
+    : null;
 
   return (
     <main className="min-h-screen bg-zinc-50">
@@ -113,7 +135,7 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-            EXPLANATION
+            DETERMINISTIC EXPLANATION
             ================================================== */}
 
         <section className="mt-8">
@@ -145,13 +167,58 @@ export default async function Home() {
         </section>
 
         {/* ==================================================
-          FORECAST EVOLUTION
-          ================================================== */}
+            AI COMMENTARY
+            ================================================== */}
+
+        <section className="mt-8">
+          <div className="mb-4">
+            <h3 className="mt-1 text-xl font-semibold tracking-tight text-zinc-950">
+              Plain-English summary
+            </h3>
+
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-600">
+              A plain-English summary generated once from the stored
+              deterministic explanation. The language model does not make the
+              forecast and does not use outside economic information.
+            </p>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <ForecastNarrativePanel
+              title="T-7 forecast"
+              scheduledDate={meeting.t7_forecast_date}
+              forecastRecorded={t7Explanation !== null}
+              narrative={t7Narrative}
+            />
+
+            <ForecastNarrativePanel
+              title="T-1 forecast"
+              scheduledDate={meeting.t1_forecast_date}
+              forecastRecorded={t1Explanation !== null}
+              narrative={t1Narrative}
+            />
+          </div>
+        </section>
+
+        {/* ==================================================
+            FORECAST EVOLUTION
+            ================================================== */}
 
         <section className="mt-8">
           <ForecastEvolution
             decisionDate={meeting.decision_date}
             forecasts={forecastHistory.forecasts}
+          />
+        </section>
+
+        {/* ==================================================
+            HISTORICAL DECISION ANALYSIS
+            ================================================== */}
+
+        <section className="mt-8">
+          <HistoricalDecisionAnalysis
+            decisions={historicalDecisions.decisions}
+            initialRationale={initialHistoricalRationale}
           />
         </section>
 
@@ -183,8 +250,6 @@ export default async function Home() {
           </div>
 
           <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {/* Market */}
-
             <div className="rounded-xl border border-zinc-200 p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
                 Market
@@ -205,8 +270,6 @@ export default async function Home() {
               </p>
             </div>
 
-            {/* Labour */}
-
             <div className="rounded-xl border border-zinc-200 p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
                 Labour
@@ -226,8 +289,6 @@ export default async function Home() {
                 Age: {dataStatus.labour.age_days} days
               </p>
             </div>
-
-            {/* Models */}
 
             <div className="rounded-xl border border-zinc-200 p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -271,6 +332,19 @@ export default async function Home() {
             outcomes are resolved after the RBA decision. Forecast probabilities
             are model outputs and should not be interpreted as calibrated market
             probabilities.
+          </p>
+
+          <p className="mt-3 text-sm leading-6 text-zinc-600">
+            AI commentary is a presentation layer only. It is generated from the
+            stored deterministic explanation and cannot alter the prediction,
+            probabilities, or model evidence.
+          </p>
+
+          <p className="mt-3 text-sm leading-6 text-zinc-600">
+            Historical decision summaries are generated separately from official
+            RBA decision statements. They describe the RBA&apos;s stated
+            reasoning and are not treated as evidence about what this
+            project&apos;s forecasting model knew before the decision.
           </p>
         </section>
 

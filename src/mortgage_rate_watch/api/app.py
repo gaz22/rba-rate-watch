@@ -44,6 +44,11 @@ from mortgage_rate_watch.mortgage.calculator import (
     calculate_mortgage_impact,
 )
 
+from mortgage_rate_watch.analysis.historical_decision_history import (
+    get_stored_historical_rationale,
+    list_stored_historical_rationales,
+)
+
 
 MODEL_VERSION = "v0.5"
 
@@ -82,12 +87,61 @@ app = FastAPI(
 # ============================================================
 
 
-class ForecastSignal(BaseModel):
+class HistoricalDecisionSummary(
+    BaseModel
+):
+    announcement_date: date
+    effective_date: date
+
+    actual_decision: str
+    new_cash_rate_pct: float
+
+    release_number: str
+
+
+class HistoricalDecisionsResponse(
+    BaseModel
+):
+    count: int
+
+    decisions: list[
+        HistoricalDecisionSummary
+    ]
+
+
+class HistoricalDecisionRationaleResponse(
+    BaseModel
+):
+    announcement_date: date
+    effective_date: date
+
+    actual_decision: str
+    change_pct_points: float
+
+    previous_cash_rate_pct: float
+    new_cash_rate_pct: float
+
+    release_number: str
+    source_url: str
+    source_sha256: str
+
+    rba_rationale: str
+
+    llm_model: str
+    llm_prompt_version: str
+    llm_generated_at: datetime
+
+
+class ForecastSignal(
+    BaseModel
+):
     feature: str
     label: str
     unit: str
+
     value: float
     margin: float
+
     direction: str
 
 
@@ -157,8 +211,10 @@ class MortgageImpactResponse(
     BaseModel
 ):
     balance: float
+
     current_rate_pct: float
     new_rate_pct: float
+
     remaining_years: float
 
     current_monthly_payment: float
@@ -194,8 +250,10 @@ class RBADataStatus(
     BaseModel
 ):
     latest_effective_date: date
+
     cash_rate_pct: float
     latest_decision: str
+
     age_days: int
 
 
@@ -236,6 +294,7 @@ class DataStatusResponse(
 ):
     status: str
     checked_at: datetime
+
     model_version: str
 
     rba: RBADataStatus
@@ -277,6 +336,7 @@ class ForecastHistoryResponse(
     BaseModel
 ):
     count: int
+
     forecasts: list[
         LiveForecastRecord
     ]
@@ -287,6 +347,7 @@ class HorizonPerformance(
 ):
     horizon_days: int
     resolved_forecasts: int
+
     accuracy: float | None
 
 
@@ -329,13 +390,15 @@ async def http_exception_handler(
         return JSONResponse(
             status_code=404,
             content={
-                "detail": (
-                    "Route not found."
-                ),
+                "detail":
+                    "Route not found.",
+
                 "path":
                     request.url.path,
+
                 "docs":
                     "/docs",
+
                 "available_endpoints": [
                     "/",
                     "/health",
@@ -346,6 +409,8 @@ async def http_exception_handler(
                     "/forecast-performance",
                     "/forecast-explanation",
                     "/forecast-narrative",
+                    "/historical-decisions",
+                    "/historical-decision-rationale",
                     "/mortgage/impact",
                     "/docs",
                 ],
@@ -672,8 +737,7 @@ def validate_live_forecast_freshness(
                     "labour",
 
                 "latest_date":
-                    labour_release_date
-                    .isoformat(),
+                    labour_release_date.isoformat(),
 
                 "age_days":
                     labour_age_days,
@@ -694,12 +758,10 @@ def validate_live_forecast_freshness(
                 ),
 
                 "decision_date":
-                    decision_date
-                    .isoformat(),
+                    decision_date.isoformat(),
 
                 "forecast_date":
-                    forecast_date
-                    .isoformat(),
+                    forecast_date.isoformat(),
 
                 "stale_sources":
                     stale_sources,
@@ -985,6 +1047,13 @@ def root() -> dict:
 
             "forecast_narrative":
                 "/forecast-narrative",
+
+            "historical_decisions":
+                "/historical-decisions",
+
+            "historical_decision_rationale": (
+                "/historical-decision-rationale"
+            ),
 
             "mortgage_impact":
                 "/mortgage/impact",
@@ -1555,5 +1624,116 @@ def forecast_narrative(
     return (
         ForecastNarrativeResponse(
             **narrative
+        )
+    )
+
+
+# ============================================================
+# HISTORICAL DECISIONS INDEX
+# ============================================================
+
+
+@app.get(
+    "/historical-decisions",
+    response_model=(
+        HistoricalDecisionsResponse
+    ),
+)
+def historical_decisions(
+) -> HistoricalDecisionsResponse:
+    """
+    Return historical RBA decisions for which a
+    current stored grounded rationale is available.
+
+    This endpoint is read-only and never calls the
+    language model.
+    """
+
+    try:
+        decisions = (
+            list_stored_historical_rationales()
+        )
+
+    except (
+        FileNotFoundError,
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Historical RBA decision "
+                f"index is unavailable: {exc}"
+            ),
+        ) from exc
+
+    return (
+        HistoricalDecisionsResponse(
+            count=len(
+                decisions
+            ),
+            decisions=decisions,
+        )
+    )
+
+
+# ============================================================
+# HISTORICAL DECISION RATIONALE
+# ============================================================
+
+
+@app.get(
+    "/historical-decision-rationale",
+    response_model=(
+        HistoricalDecisionRationaleResponse
+    ),
+)
+def historical_decision_rationale(
+    announcement_date: date,
+) -> HistoricalDecisionRationaleResponse:
+    """
+    Return one stored grounded explanation of
+    the RBA's stated rationale for a historical
+    monetary-policy decision.
+
+    This endpoint is read-only and never calls
+    the language model.
+    """
+
+    try:
+        rationale = (
+            get_stored_historical_rationale(
+                announcement_date
+            )
+        )
+
+    except (
+        FileNotFoundError,
+        ValueError,
+        KeyError,
+        pd.errors.ParserError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Historical RBA rationale "
+                f"is unavailable: {exc}"
+            ),
+        ) from exc
+
+    if rationale is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "No stored historical RBA "
+                "rationale is available for "
+                f"{announcement_date}."
+            ),
+        )
+
+    return (
+        HistoricalDecisionRationaleResponse(
+            **rationale
         )
     )
