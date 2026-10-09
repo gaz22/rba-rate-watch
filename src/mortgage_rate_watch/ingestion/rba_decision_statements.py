@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 from datetime import datetime
 import hashlib
 import re
@@ -269,14 +270,43 @@ def _find_main_content(
     )
 
 
-def _extract_statement_text(
+def _is_footer_start(
+    text: str,
+) -> bool:
+    lower = text.lower()
+
+    if lower in {
+        "enquiries",
+        "for enquiries",
+    }:
+        return True
+
+    if (
+        lower.startswith(
+            "communications department"
+        )
+        or lower.startswith(
+            "external communications"
+        )
+        or lower.startswith(
+            "media and communications"
+        )
+    ):
+        return True
+
+    return False
+
+
+def _extract_standard_statement_text(
     soup: BeautifulSoup,
 ) -> str:
     """
-    Extract substantive policy-statement text.
+    Preserve the original extraction behaviour.
 
-    Excludes page navigation, enquiry details,
-    footer content and unrelated site chrome.
+    This is intentionally kept separate from the
+    structured fallback so statements that were
+    already successfully ingested retain the same
+    statement text and therefore the same SHA256.
     """
 
     content = _find_main_content(
@@ -305,8 +335,6 @@ def _extract_statement_text(
 
         lower = text.lower()
 
-        # Skip metadata before the actual
-        # statement begins.
         if not started:
             if (
                 "at its meeting"
@@ -321,38 +349,203 @@ def _extract_statement_text(
             else:
                 continue
 
-        # Stop before contact/footer material.
-        if lower in {
-            "enquiries",
-            "for enquiries",
-        }:
-            break
-
-        if (
-            lower.startswith(
-                "communications department"
-            )
-            or lower.startswith(
-                "external communications"
-            )
+        if _is_footer_start(
+            text
         ):
             break
 
-        # Keep meaningful section headings,
-        # such as "Decision".
         paragraphs.append(
             text
         )
 
     if not paragraphs:
         raise ValueError(
-            "Could not extract policy "
-            "statement text."
+            "Standard policy-statement "
+            "pattern not found."
         )
 
     return "\n\n".join(
         paragraphs
     )
+
+
+def _is_structured_decision_intro(
+    text: str,
+) -> bool:
+    """
+    Detect decision introductions where the
+    actual policy settings are placed in a list
+    immediately after the introductory paragraph.
+
+    Examples include:
+    - 'At its meeting today, the Board decided to:'
+    - 'At its meeting today, the Board decided on
+       a package ...'
+    - 'At a meeting yesterday, the Reserve Bank
+       Board agreed to ...'
+    """
+
+    lower = text.lower()
+
+    if "board" not in lower:
+        return False
+
+    action_words = (
+        "decided",
+        "agreed",
+        "resolved",
+        "reaffirmed",
+    )
+
+    if not any(
+        word in lower
+        for word in action_words
+    ):
+        return False
+
+    context_words = (
+        "meeting",
+        "cash rate",
+        "package",
+        "policy settings",
+    )
+
+    return any(
+        word in lower
+        for word in context_words
+    )
+
+
+def _extract_structured_statement_text(
+    soup: BeautifulSoup,
+) -> str:
+    """
+    Fallback for RBA statements where the policy
+    decision is split between an introductory
+    paragraph and subsequent list items.
+
+    This covers, among others, several COVID-era
+    package decisions and the July-December 2021
+    decision format.
+    """
+
+    content = _find_main_content(
+        soup
+    )
+
+    blocks: list[
+        tuple[str, str]
+    ] = []
+
+    for element in content.find_all(
+        [
+            "p",
+            "h2",
+            "li",
+        ]
+    ):
+        # If a paragraph is nested inside an <li>,
+        # use the parent list item's combined text
+        # instead of recording it twice.
+        if (
+            element.name
+            in {
+                "p",
+                "h2",
+            }
+            and element.find_parent(
+                "li"
+            )
+            is not None
+        ):
+            continue
+
+        text = _normalise_text(
+            element.get_text(
+                " ",
+                strip=True,
+            )
+        )
+
+        if not text:
+            continue
+
+        blocks.append(
+            (
+                str(
+                    element.name
+                ),
+                text,
+            )
+        )
+
+    started = False
+    statement_parts: list[str] = []
+
+    for element_name, text in blocks:
+        if not started:
+            if not (
+                _is_structured_decision_intro(
+                    text
+                )
+            ):
+                continue
+
+            started = True
+
+        if _is_footer_start(
+            text
+        ):
+            break
+
+        if element_name == "li":
+            statement_parts.append(
+                f"- {text}"
+            )
+        else:
+            statement_parts.append(
+                text
+            )
+
+    if not statement_parts:
+        raise ValueError(
+            "Could not extract structured "
+            "policy statement text."
+        )
+
+    return "\n\n".join(
+        statement_parts
+    )
+
+
+def _extract_statement_text(
+    soup: BeautifulSoup,
+) -> str:
+    """
+    Extract substantive policy-statement text.
+
+    First use the original paragraph-based
+    extractor so already-valid historical
+    statements retain identical text and hashes.
+
+    If that pattern is not present, fall back to
+    a structured parser that understands policy
+    decisions expressed through list items.
+    """
+
+    try:
+        return (
+            _extract_standard_statement_text(
+                soup
+            )
+        )
+
+    except ValueError:
+        return (
+            _extract_structured_statement_text(
+                soup
+            )
+        )
 
 
 def fetch_statement(
@@ -415,8 +608,65 @@ def fetch_statement(
     }
 
 
+def _load_existing_statements(
+) -> pd.DataFrame:
+    """
+    Load the existing statement cache.
+
+    Existing successfully parsed statements are
+    reused by default so historical hashes and
+    retrieval timestamps remain stable.
+    """
+
+    if not OUTPUT_PATH.exists():
+        return pd.DataFrame(
+            columns=OUTPUT_COLUMNS
+        )
+
+    if OUTPUT_PATH.stat().st_size == 0:
+        return pd.DataFrame(
+            columns=OUTPUT_COLUMNS
+        )
+
+    existing = pd.read_csv(
+        OUTPUT_PATH
+    )
+
+    missing_columns = (
+        set(
+            OUTPUT_COLUMNS
+        )
+        - set(
+            existing.columns
+        )
+    )
+
+    if missing_columns:
+        raise ValueError(
+            "Existing RBA statement data is "
+            "missing required columns: "
+            f"{sorted(missing_columns)}"
+        )
+
+    existing = existing.reindex(
+        columns=OUTPUT_COLUMNS
+    )
+
+    existing[
+        "decision_date"
+    ] = pd.to_datetime(
+        existing[
+            "decision_date"
+        ]
+    )
+
+    return existing
+
+
 def fetch_rba_decision_statements(
     start_year: int = START_YEAR,
+    *,
+    force_refresh: bool = False,
 ) -> pd.DataFrame:
     current_year = datetime.now(
         ZoneInfo(
@@ -424,9 +674,37 @@ def fetch_rba_decision_statements(
         )
     ).year
 
+    existing = (
+        _load_existing_statements()
+    )
+
+    existing_by_url: dict[
+        str,
+        dict[str, object],
+    ] = {}
+
+    if (
+        not force_refresh
+        and not existing.empty
+    ):
+        for _, row in (
+            existing.iterrows()
+        ):
+            existing_by_url[
+                str(
+                    row[
+                        "source_url"
+                    ]
+                )
+            ] = row.to_dict()
+
     records: list[
         dict[str, object]
     ] = []
+
+    reused_count = 0
+    fetched_count = 0
+    skipped_count = 0
 
     for year in range(
         start_year,
@@ -450,6 +728,21 @@ def fetch_rba_decision_statements(
         )
 
         for url in urls:
+            cached = (
+                existing_by_url.get(
+                    url
+                )
+            )
+
+            if cached is not None:
+                records.append(
+                    cached
+                )
+
+                reused_count += 1
+
+                continue
+
             print(
                 f"Fetching {url}"
             )
@@ -467,15 +760,19 @@ def fetch_rba_decision_statements(
             ) as exc:
                 print(
                     "Skipping release because "
-                    f"it could not be parsed: "
+                    "it could not be parsed: "
                     f"{exc}"
                 )
+
+                skipped_count += 1
 
                 continue
 
             records.append(
                 record
             )
+
+            fetched_count += 1
 
     if not records:
         raise ValueError(
@@ -512,6 +809,23 @@ def fetch_rba_decision_statements(
         )
     )
 
+    print()
+    print(
+        "Statement ingestion summary"
+    )
+    print(
+        "---------------------------"
+    )
+    print(
+        f"Reused: {reused_count}"
+    )
+    print(
+        f"Fetched: {fetched_count}"
+    )
+    print(
+        f"Skipped: {skipped_count}"
+    )
+
     return data
 
 
@@ -540,8 +854,31 @@ def save_rba_decision_statements(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Fetch official RBA monetary-policy "
+            "decision statements."
+        )
+    )
+
+    parser.add_argument(
+        "--force-refresh",
+        action="store_true",
+        help=(
+            "Refetch and reparse all historical "
+            "statements instead of reusing the "
+            "existing statement cache."
+        ),
+    )
+
+    args = parser.parse_args()
+
     data = (
-        fetch_rba_decision_statements()
+        fetch_rba_decision_statements(
+            force_refresh=(
+                args.force_refresh
+            )
+        )
     )
 
     save_rba_decision_statements(
