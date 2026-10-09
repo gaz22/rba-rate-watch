@@ -1,5 +1,4 @@
 from datetime import datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -9,6 +8,9 @@ from mortgage_rate_watch.config import (
 )
 from mortgage_rate_watch.forecasting.record_forecast import (
     record_forecast,
+)
+from mortgage_rate_watch.forecasting.retry_missing_narratives import (
+    retry_missing_narratives,
 )
 
 
@@ -40,9 +42,35 @@ def main() -> None:
     )
 
     today = datetime.now(
-        ZoneInfo("Australia/Sydney")
+        ZoneInfo(
+            "Australia/Sydney"
+        )
     ).date()
 
+    # ---------------------------------------------------------
+    # RETRY PREVIOUSLY MISSING LLM NARRATIVES
+    # ---------------------------------------------------------
+    #
+    # This happens before today's forecast is
+    # recorded so a Groq failure today is not
+    # immediately retried a second time in the
+    # same workflow run.
+    #
+    # On the following day's scheduled run,
+    # it will be retried automatically.
+    # ---------------------------------------------------------
+
+    print(
+        "Checking stored forecasts for "
+        "missing narratives..."
+    )
+
+    (
+        narratives_missing,
+        narratives_added,
+    ) = retry_missing_narratives()
+
+    print()
     print(
         f"Checking forecasts due on "
         f"{today}..."
@@ -51,9 +79,13 @@ def main() -> None:
     forecasts_due = 0
     forecasts_recorded = 0
 
-    for _, row in schedule.iterrows():
+    for _, row in (
+        schedule.iterrows()
+    ):
         decision_date = pd.Timestamp(
-            row["decision_date"]
+            row[
+                "decision_date"
+            ]
         )
 
         for horizon in HORIZONS:
@@ -79,9 +111,13 @@ def main() -> None:
                 f"{decision_date.date()}."
             )
 
-            recorded = record_forecast(
-                decision_date=decision_date,
-                horizon=horizon,
+            recorded = (
+                record_forecast(
+                    decision_date=(
+                        decision_date
+                    ),
+                    horizon=horizon,
+                )
             )
 
             if recorded:
@@ -94,6 +130,24 @@ def main() -> None:
         )
 
     print()
+    print(
+        "Run summary"
+    )
+
+    print(
+        "-----------"
+    )
+
+    print(
+        f"Narratives missing: "
+        f"{narratives_missing}"
+    )
+
+    print(
+        f"Narratives recovered: "
+        f"{narratives_added}"
+    )
+
     print(
         f"Forecasts due: "
         f"{forecasts_due}"
