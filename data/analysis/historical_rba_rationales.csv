@@ -618,3 +618,20 @@ The Board judged that, with prices data slightly higher than expected and recent
 The Board said that international developments had made the growth outlook for next year look a little weaker.  
 The Board noted that inflation was expected to remain consistent with the target.  
 The Board judged that a stance of monetary policy that was a little more accommodative was appropriate.",openai/gpt-oss-20b,historical-rba-rationale-v1,2026-10-10 20:26:06.492757+11:00
+2012-09-04,2012-09-05,HOLD,0.0,3.5,3.5,2012-25,https://www.rba.gov.au/media-releases/2012/mr-12-25.html,74fc5cd3e87bc0128a3e3b7bc87c41cd0a968e26b0a197d11336050ca9f59bb2,"The Board decided to leave the cash rate unchanged at 3.50 per cent.  
+The Board said that inflation is expected to remain consistent with the target over the next one to two years and that domestic growth is close to trend.  
+The Board noted that the international outlook has become more subdued, with global GDP growth slowing, commodity prices falling, and weaker growth in Europe and the United States.  
+The Board judged that, given these conditions, the current stance of monetary policy remained appropriate.",openai/gpt-oss-20b,historical-rba-rationale-v1,2026-10-10 20:27:32.112519+11:00
+2012-08-07,2012-08-08,HOLD,0.0,3.5,3.5,2012-18,https://www.rba.gov.au/media-releases/2012/mr-12-18.html,7f0076b904773c54b5ab55c6ed8e5c837d036999dd6e1fed61dcf2174f36df70,"The Board decided to leave the cash rate unchanged at 3.50 per cent.  
+The Board said that inflation remains low, with underlying measures near 2 per cent over the year to June, and that the outlook for inflation is unchanged and expected to be consistent with the target over the next one to two years.  
+The Board noted that growth in Australia is close to trend, with moderate employment growth and low unemployment, and that domestic costs have recently moderated.  
+The Board judged that, with a more subdued international outlook and softer global growth, the stance of monetary policy remained appropriate.",openai/gpt-oss-20b,historical-rba-rationale-v1,2026-10-10 20:27:37.716509+11:00
+2012-07-03,2012-07-04,HOLD,0.0,3.5,3.5,2012-16,https://www.rba.gov.au/media-releases/2012/mr-12-16.html,f4cf9cc6a593bb5b958ffd096a3926a09b2f0602678878d1ab0beaa16170106d,"The Board decided to leave the cash rate unchanged at 3.50 per cent.  
+The Board said that inflation is expected to remain consistent with the target and that growth is close to trend.  
+The Board noted that the international outlook has become more subdued than a few months ago, with recent indicators suggesting weakening in Europe and slower growth in China.  
+The Board judged that, given the material easing in monetary policy over the past six months, the current stance remained appropriate.  
+The Board also observed that global growth has picked up early in 2012 but recent indicators suggest weakening in Europe and slower growth in China, and that Australia’s terms of trade have peaked.",openai/gpt-oss-20b,historical-rba-rationale-v1,2026-10-10 20:27:42.769763+11:00
+2012-06-05,2012-06-06,CUT,-0.25,3.75,3.5,2012-13,https://www.rba.gov.au/media-releases/2012/mr-12-13.html,9ef702b58c4c4a56de763456d4afbe42b4ecd24dd5cae8ec0d19baf9d28d8f07,"The Board decided to cut the cash rate by 25 basis points to 3.50 %.  
+The Board noted that growth in the world economy had picked up early 2012 but recent indicators suggest further weakening in Europe and some moderation in China, and that financial market sentiment had deteriorated.  
+In Australia, modest growth continued, labour market conditions firmed, but households and businesses remained precautionary, and inflation was expected to be in the 2–3 % range, likely in the lower part of that range in the near term.  
+The Board judged that, with modest domestic growth and a weaker and more uncertain international environment, the outlook for inflation afforded scope for a more accommodative stance of monetary policy.",openai/gpt-oss-20b,historical-rba-rationale-v1,2026-10-10 20:27:47.972705+11:00
