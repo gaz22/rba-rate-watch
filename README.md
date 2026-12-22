@@ -16,7 +16,7 @@ Will the Reserve Bank of Australia cut, hold or raise the cash rate? Two logisti
 
 Logistic regression remains the production model. On each scheduled forecast date, CatBoost uses the same six saved inputs and writes its prediction to a separate `data/forecasts/challenger_forecasts.csv` log. The file first appears after a successful shadow prediction. Earlier meetings are never backfilled.
 
-`GET /forecast-comparison` pairs predictions by meeting and horizon and checks the production recording timestamp. Pending pairs count towards coverage. Only resolved pairs count towards accuracy. The historical backtest on the Models page is separate from this live comparison.
+`GET /forecast-comparison` pairs predictions by meeting and horizon and checks the production recording timestamp. Pending pairs count towards coverage. Only resolved pairs count towards accuracy. The Models page separates the historical backtest at `/benchmarks` from live scores and paired predictions at `/benchmarks/live`.
 
 The production model is **v0.5**. It uses market and labour data to estimate probabilities for CUT, HOLD and HIKE. Groq generates commentary from saved model evidence and separately summarises official RBA statements. The language model has no role in selecting the prediction.
 
@@ -504,7 +504,6 @@ To run a local data refresh, use `python -m mortgage_rate_watch.pipeline.refresh
 
 ## Roadmap
 
-- Display the paired live comparison on the Models page.
 - Evaluate probability calibration and the effect of class weighting.
 
 ---

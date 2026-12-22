@@ -336,3 +336,26 @@ export async function getForecastNarrative(
 
   return (await response.json()) as ForecastNarrative;
 }
+
+export type PairedScores = {
+  paired: number;
+  resolved: number;
+  champion_accuracy: number | null;
+  challenger_accuracy: number | null;
+};
+
+export type ForecastComparison = {
+  overall: PairedScores;
+  by_horizon: Record<"1" | "7", PairedScores>;
+  forecasts: {
+    decision_date: string;
+    horizon_days: 1 | 7;
+    champion: LiveForecast["prediction"];
+    challenger: LiveForecast["prediction"];
+    actual: LiveForecast["prediction"] | null;
+  }[];
+};
+
+export function getForecastComparison(): Promise<ForecastComparison> {
+  return apiFetch<ForecastComparison>("/forecast-comparison");
+}
