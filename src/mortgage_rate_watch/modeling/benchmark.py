@@ -13,6 +13,7 @@ from sklearn.metrics import (
     log_loss,
 )
 
+from mortgage_rate_watch.modeling.challenger import build_catboost
 from mortgage_rate_watch.modeling.train import FEATURES, build_model
 from mortgage_rate_watch.modeling.train_horizons import SUPPORTED_HORIZONS, load_data
 
@@ -20,7 +21,6 @@ LABELS = ["CUT", "HIKE", "HOLD"]
 
 
 def candidates():
-    from catboost import CatBoostClassifier
     from xgboost import XGBClassifier
 
     return {
@@ -28,14 +28,7 @@ def candidates():
         "Logistic regression": build_model(),
         "Random forest": RandomForestClassifier(class_weight="balanced", random_state=42),
         "XGBoost": XGBClassifier(max_depth=3, random_state=42, n_jobs=1),
-        "CatBoost": CatBoostClassifier(
-            iterations=100,
-            depth=3,
-            random_seed=42,
-            verbose=False,
-            allow_writing_files=False,
-            thread_count=1,
-        ),
+        "CatBoost": build_catboost(),
     }
 
 
