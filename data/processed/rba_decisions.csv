@@ -394,3 +394,5 @@ effective_date,change_pct_points,cash_rate_target_pct,decision
 2026-06-17,0.0,4.35,HOLD
 2026-08-12,0.0,4.35,HOLD
 2026-09-30,0.25,4.6,HIKE
+2026-11-04,0.25,4.85,HIKE
+2026-12-09,0.0,4.85,HOLD
