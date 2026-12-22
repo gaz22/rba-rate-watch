@@ -151,6 +151,10 @@ def main() -> None:
             "Skipping model retraining."
         )
 
+    if output := os.getenv("GITHUB_OUTPUT"):
+        with Path(output).open("a", encoding="utf-8") as stream:
+            print(f"retrained={str(new_rba_decision).lower()}", file=stream)
+
     # Optional commentary must never prevent updated rates and models being saved.
     try:
         refresh_history()

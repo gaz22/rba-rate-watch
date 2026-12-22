@@ -128,7 +128,7 @@ Longer horizons such as T-14 and T-30 were evaluated during development but are 
 
 ## Model Evaluation
 
-The [benchmark report](frontend/src/app/benchmarks/report.json) covers **91 decisions per horizon** from 2018 through 8 December 2026. Each year, the benchmark fits each model on all earlier years, then predicts that year's decisions. Scores pool the held-out meetings. The live track record is calculated separately.
+The December 2026 snapshot of the [benchmark report](frontend/src/app/benchmarks/report.json) covers **91 decisions per horizon** from 2018 through 8 December 2026. Each year, the benchmark fits each model on all earlier years, then predicts that year's decisions. Scores pool the held-out meetings. The live track record is calculated separately.
 
 | Model | 1 day accuracy | 1 day balanced accuracy | 7 days accuracy | 7 days balanced accuracy |
 | --- | ---: | ---: | ---: | ---: |
@@ -492,13 +492,12 @@ The API flags market observations older than seven days or labour releases older
 | [Refresh](.github/workflows/refresh.yml) | Sunday–Thursday at 21:30 UTC, or manually | Update market and labour data, resolve pending outcomes, retrain on new decisions and check for missing historical summaries |
 | [Live forecast](.github/workflows/live-forecast.yml) | Daily at 22:30 UTC, or manually | Check the meeting calendar and record forecasts due that day |
 
-The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. The frontend benchmark report is regenerated manually.
+The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. After retraining, the refresh workflow installs the optional benchmark dependencies and regenerates the Models report before testing and committing. A failed benchmark stops publication. The frontend reads the report at build time, so the new scores appear after the next frontend deployment.
 
 To run a local data refresh, use `python -m mortgage_rate_watch.pipeline.refresh`. It downloads public data and can rewrite local CSV files and model artifacts. With a configured Groq key, missing historical summaries may consume API quota. This command alone does not publish changes.
 
 ## Roadmap
 
-- Automate benchmark regeneration after retraining.
 - Compare a second model alongside live forecasts on identical meeting dates.
 - Evaluate probability calibration and the effect of class weighting.
 
