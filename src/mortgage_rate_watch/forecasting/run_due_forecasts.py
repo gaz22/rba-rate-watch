@@ -1,3 +1,4 @@
+import warnings
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -6,13 +7,13 @@ import pandas as pd
 from mortgage_rate_watch.config import (
     PROJECT_ROOT,
 )
+from mortgage_rate_watch.forecasting.record_challenger import record_challenger
 from mortgage_rate_watch.forecasting.record_forecast import (
     record_forecast,
 )
 from mortgage_rate_watch.forecasting.retry_missing_narratives import (
     retry_missing_narratives,
 )
-
 
 SCHEDULE_PATH = (
     PROJECT_ROOT
@@ -122,6 +123,13 @@ def main() -> None:
 
             if recorded:
                 forecasts_recorded += 1
+
+            # Retry on the same day even if the champion already exists.
+            try:
+                if record_challenger(decision_date, horizon):
+                    print(f"Recorded CatBoost shadow forecast for T-{horizon}.")
+            except Exception as exc:  # noqa: BLE001 - optional model must not block live publication
+                warnings.warn(f"Challenger skipped for T-{horizon}: {exc}", stacklevel=1)
 
     if forecasts_due == 0:
         print(
