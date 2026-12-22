@@ -27,6 +27,7 @@ from mortgage_rate_watch.forecasting.explanation_history import (
     get_stored_forecast_narrative,
 )
 
+from mortgage_rate_watch.forecasting.comparison import Comparison, compare_forecasts
 from mortgage_rate_watch.forecasting.performance import (
     calculate_live_performance,
 )
@@ -407,6 +408,7 @@ async def http_exception_handler(
                     "/forecast",
                     "/forecast-history",
                     "/forecast-performance",
+                    "/forecast-comparison",
                     "/forecast-explanation",
                     "/forecast-narrative",
                     "/historical-decisions",
@@ -1039,6 +1041,7 @@ def root() -> dict:
             "forecast_history":
                 "/forecast-history",
 
+            "forecast_comparison": "/forecast-comparison",
             "forecast_performance":
                 "/forecast-performance",
 
@@ -1192,6 +1195,15 @@ def forecast_history(
 # ============================================================
 # FORECAST PERFORMANCE ENDPOINT
 # ============================================================
+
+
+@app.get("/forecast-comparison")
+def forecast_comparison() -> Comparison:
+    """Compare logistic regression and CatBoost on shared live forecasts only."""
+    try:
+        return compare_forecasts()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="Forecast comparison unavailable") from exc
 
 
 @app.get(
