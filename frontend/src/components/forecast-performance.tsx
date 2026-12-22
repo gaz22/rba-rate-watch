@@ -102,7 +102,7 @@ export default function ForecastPerformancePanel({ performance }: Props) {
 
           <div className="rounded-xl border border-zinc-200 p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-              T-7
+              7 days before
             </p>
 
             <p className="mt-2 text-2xl font-semibold text-zinc-950">
@@ -116,7 +116,7 @@ export default function ForecastPerformancePanel({ performance }: Props) {
 
           <div className="rounded-xl border border-zinc-200 p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-              T-1
+              1 day before
             </p>
 
             <p className="mt-2 text-2xl font-semibold text-zinc-950">
@@ -137,7 +137,7 @@ export default function ForecastPerformancePanel({ performance }: Props) {
           </p>
 
           <p className="mt-1 text-sm leading-6 text-zinc-500">
-            The track record will populate automatically as genuine T-7 and T-1
+            The track record will populate automatically as live
             forecasts are recorded and subsequent RBA decisions become known.
           </p>
         </div>

@@ -92,44 +92,30 @@ export default function HistoricalDecisionAnalysis({
     }
   }
 
-  if (decisions.length === 0) {
-    return (
-      <section>
-        <div className="mb-4">
-          <h2 className="text-2xl font-semibold tracking-tight text-zinc-950">
-            Historical decision analysis
-          </h2>
+  if (!decisions.length) return <p>No decision summaries available yet.</p>;
 
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-600">
-            Grounded summaries of the RBA&apos;s stated reasoning for previous
-            monetary-policy decisions.
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-zinc-500">
-            No historical analyses have been stored yet.
-          </p>
-        </div>
-      </section>
-    );
-  }
+  const year = selectedDate.slice(0, 4);
+  const years = [...new Set(decisions.map(d => d.announcement_date.slice(0, 4)))];
+  const inYear = decisions.filter(d => d.announcement_date.startsWith(year));
 
   return (
     <section>
-      <div className="mb-4">
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-950">
-          Historical decision analysis
-        </h2>
-
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-600">
-          Why did the RBA make previous cash-rate decisions? These summaries are
-          generated only from the official statement released for each decision.
-        </p>
-      </div>
-
       <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-zinc-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-wrap items-end gap-4 border-b border-zinc-200 pb-5">
+          <label className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+            Year
+            <select
+              value={year}
+              disabled={loading}
+              onChange={event => {
+                const first = decisions.find(d => d.announcement_date.startsWith(event.target.value));
+                if (first) void selectDecision(first.announcement_date);
+              }}
+              className="mt-2 block rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900"
+            >
+              {years.map(y => <option key={y}>{y}</option>)}
+            </select>
+          </label>
           <div>
             <label
               htmlFor="historical-decision"
@@ -145,9 +131,9 @@ export default function HistoricalDecisionAnalysis({
               onChange={(event) => {
                 void selectDecision(event.target.value);
               }}
-              className="mt-2 block w-full min-w-64 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 shadow-sm outline-none focus:border-zinc-500 disabled:cursor-wait disabled:opacity-60"
+              className="mt-2 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 shadow-sm outline-none focus:border-zinc-500 disabled:cursor-wait disabled:opacity-60"
             >
-              {decisions.map((decision) => (
+              {inYear.map((decision) => (
                 <option
                   key={decision.announcement_date}
                   value={decision.announcement_date}

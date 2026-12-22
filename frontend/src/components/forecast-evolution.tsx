@@ -201,7 +201,7 @@ export default function ForecastEvolution({ decisionDate, forecasts }: Props) {
           </p>
 
           <h2 className="mt-1 text-xl font-semibold tracking-tight text-zinc-950">
-            T-7 → T-1
+            7 days before → 1 day before
           </h2>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600">
@@ -220,7 +220,7 @@ export default function ForecastEvolution({ decisionDate, forecasts }: Props) {
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className="rounded-xl bg-zinc-50 p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-            T-7 prediction
+            7 days before
           </p>
 
           <p className="mt-2 text-2xl font-semibold text-zinc-950">
@@ -230,7 +230,7 @@ export default function ForecastEvolution({ decisionDate, forecasts }: Props) {
 
         <div className="rounded-xl bg-zinc-50 p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-            T-1 prediction
+            1 day before
           </p>
 
           <p className="mt-2 text-2xl font-semibold text-zinc-950">
@@ -245,9 +245,9 @@ export default function ForecastEvolution({ decisionDate, forecasts }: Props) {
         <div className="grid grid-cols-4 bg-zinc-50 px-4 py-3 text-xs font-medium uppercase tracking-wide text-zinc-500">
           <div>Outcome</div>
 
-          <div className="text-right">T-7</div>
+          <div className="text-right">7 days before</div>
 
-          <div className="text-right">T-1</div>
+          <div className="text-right">1 day before</div>
 
           <div className="text-right">Change</div>
         </div>
@@ -288,11 +288,11 @@ export default function ForecastEvolution({ decisionDate, forecasts }: Props) {
         <p className="mt-2 text-sm leading-6 text-zinc-700">
           {predictionChanged
             ? `The leading prediction changed from ` +
-              `${t7.prediction} at T-7 to ` +
-              `${t1.prediction} at T-1. `
+              `${t7.prediction} a week before to ` +
+              `${t1.prediction} a day before. `
             : `${t1.prediction} remained the ` +
-              `leading prediction from T-7 ` +
-              `to T-1. `}
+              `leading prediction from a week before ` +
+              `to a day before. `}
 
           {changeDescription(largestMove)}
         </p>
