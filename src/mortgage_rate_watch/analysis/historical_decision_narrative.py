@@ -10,7 +10,6 @@ from mortgage_rate_watch.analysis.historical_decision_evidence import (
     get_historical_decision_evidence,
 )
 
-
 load_dotenv()
 
 
@@ -221,6 +220,8 @@ def generate_historical_rba_rationale(
                 },
             ],
             temperature=0.0,
+            max_completion_tokens=4096,
+            **({"reasoning_effort": "low"} if model.startswith("openai/gpt-oss-") else {}),
         )
     )
 
@@ -235,7 +236,7 @@ def generate_historical_rba_rationale(
             "historical rationale."
         )
 
-    rationale = content.strip()
+    rationale = "\n".join(line.rstrip() for line in content.strip().splitlines())
 
     if not rationale:
         raise ValueError(
