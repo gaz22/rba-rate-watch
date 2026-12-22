@@ -27,6 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+benchmark = ["xgboost>=2", "catboost>=1.2"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
