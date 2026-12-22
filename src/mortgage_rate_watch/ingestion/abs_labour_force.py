@@ -141,14 +141,21 @@ def extract_unemployment_rate(text: str):
     return None
 
 
-def fetch_release_links() -> pd.DataFrame:
-    response = requests.get(
-        ABS_LABOUR_FORCE_URL,
-        headers=HEADERS,
-        timeout=30,
-    )
+def fetch_page(url: str) -> requests.Response:
+    retries = 2
+    while True:
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=30)
+            response.raise_for_status()
+            return response
+        except (requests.Timeout, requests.ConnectionError):
+            if not retries:
+                raise
+            retries -= 1
 
-    response.raise_for_status()
+
+def fetch_release_links() -> pd.DataFrame:
+    response = fetch_page(ABS_LABOUR_FORCE_URL)
 
     soup = BeautifulSoup(
         response.text,
@@ -200,13 +207,7 @@ def fetch_release_links() -> pd.DataFrame:
 
 
 def parse_release_page(url: str):
-    response = requests.get(
-        url,
-        headers=HEADERS,
-        timeout=30,
-    )
-
-    response.raise_for_status()
+    response = fetch_page(url)
 
     soup = BeautifulSoup(
         response.text,
@@ -233,12 +234,20 @@ def build_labour_force_data() -> pd.DataFrame:
         f"Found {len(releases)} Labour Force releases."
     )
 
-    rows = []
+    # Preserve previously collected observations for dated ABS releases.
+    cached = {}
+    if OUTPUT_PATH.exists():
+        history = pd.read_csv(OUTPUT_PATH, parse_dates=["reference_period_end", "release_date"])
+        validate(history)
+        cached = history.set_index(["reference_period_end", "url"])[
+            ["release_date", "unemployment_rate_sa"]
+        ].to_dict("index")
 
+    rows = []
     for _, row in releases.iterrows():
-        parsed = parse_release_page(
-            row["url"]
-        )
+        parsed = cached.get((row["reference_period_end"], row["url"]))
+        if parsed is None:
+            parsed = parse_release_page(row["url"])
 
         print(
             row["reference_period_end"].date(),

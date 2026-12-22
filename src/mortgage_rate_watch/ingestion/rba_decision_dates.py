@@ -6,9 +6,8 @@ from bs4 import BeautifulSoup
 
 from mortgage_rate_watch.config import PROCESSED_DATA_DIR
 
-
 START_YEAR = 2008
-END_YEAR = 2026
+
 
 BASE_URL = (
     "https://www.rba.gov.au/"
@@ -34,6 +33,8 @@ DATE_PATTERN = re.compile(
 
 def fetch_decision_dates_for_year(year: int) -> pd.DataFrame:
     url = BASE_URL.format(year=year)
+    if year == pd.Timestamp.now(tz="Australia/Sydney").year:
+        url = BASE_URL.split("{year}")[0]
 
     response = requests.get(
         url,
@@ -77,7 +78,7 @@ def fetch_decision_dates_for_year(year: int) -> pd.DataFrame:
         )
 
     return (
-        pd.DataFrame(dates)
+        pd.DataFrame(dates, columns=["decision_date", "year"])
         .drop_duplicates(subset=["decision_date"])
         .sort_values("decision_date")
         .reset_index(drop=True)
@@ -88,7 +89,7 @@ def fetch_all_decision_dates() -> pd.DataFrame:
 
     for year in range(
         START_YEAR,
-        END_YEAR + 1,
+        pd.Timestamp.now(tz="Australia/Sydney").year + 1,
     ):
         df = fetch_decision_dates_for_year(year)
 
@@ -96,7 +97,8 @@ def fetch_all_decision_dates() -> pd.DataFrame:
             f"{year}: {len(df)} decisions"
         )
 
-        frames.append(df)
+        if not df.empty:
+            frames.append(df)
 
     result = pd.concat(
         frames,

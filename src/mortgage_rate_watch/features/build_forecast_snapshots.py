@@ -2,11 +2,7 @@ import numpy as np
 import pandas as pd
 
 from mortgage_rate_watch.config import PROCESSED_DATA_DIR
-
-
-MEETINGS_PATH = (
-    PROCESSED_DATA_DIR / "model_dataset_v04.csv"
-)
+from mortgage_rate_watch.features.build_dataset import load_rba_data
 
 RBA_RATES_PATH = (
     PROCESSED_DATA_DIR / "rba_decisions.csv"
@@ -34,10 +30,7 @@ HORIZONS = [
 
 
 def load_meetings() -> pd.DataFrame:
-    meetings = pd.read_csv(
-        MEETINGS_PATH,
-        parse_dates=["decision_date"],
-    )
+    meetings = load_rba_data()
 
     meetings = (
         meetings[
