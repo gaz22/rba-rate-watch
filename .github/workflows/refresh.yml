@@ -54,10 +54,11 @@ jobs:
         run: |
           python -m mortgage_rate_watch.pipeline.refresh
 
-      - name: Update model comparison after retraining
+      - name: Train challengers and update model comparison after retraining
         if: steps.pipeline.outputs.retrained == 'true'
         run: |
           python -m pip install -e '.[benchmark]'
+          python -m mortgage_rate_watch.modeling.challenger
           report=frontend/src/app/benchmarks/report.json
           python -m mortgage_rate_watch.modeling.benchmark > "$report.tmp"
           mv "$report.tmp" "$report"
@@ -79,6 +80,8 @@ jobs:
             data/analysis/historical_rba_rationales.csv \
             data/processed/rba_market_rates_daily.csv \
             data/processed/abs_labour_force_releases.csv \
+            models/challengers/catboost_h1.cbm \
+            models/challengers/catboost_h7.cbm \
             models/rate_direction_v05_h1.joblib \
             models/rate_direction_v05_h7.joblib
 

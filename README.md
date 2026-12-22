@@ -12,6 +12,12 @@ Will the Reserve Bank of Australia cut, hold or raise the cash rate? Two logisti
 | History (`/history`) | RBA statements by year, AI summaries and the track record of forecasts recorded before meetings |
 | Models (`/benchmarks`) | Five approaches, two forecast horizons, classification metrics and confusion matrices |
 
+### Live model comparison
+
+Logistic regression remains the production model. On each scheduled forecast date, CatBoost uses the same six saved inputs and writes its prediction to a separate `data/forecasts/challenger_forecasts.csv` log. The file first appears after a successful shadow prediction. Earlier meetings are never backfilled.
+
+`GET /forecast-comparison` pairs predictions by meeting and horizon and checks the production recording timestamp. Pending pairs count towards coverage. Only resolved pairs count towards accuracy. The historical backtest on the Models page is separate from this live comparison.
+
 The production model is **v0.5**. It uses market and labour data to estimate probabilities for CUT, HOLD and HIKE. Groq generates commentary from saved model evidence and separately summarises official RBA statements. The language model has no role in selecting the prediction.
 
 ---
@@ -492,13 +498,13 @@ The API flags market observations older than seven days or labour releases older
 | [Refresh](.github/workflows/refresh.yml) | Sunday–Thursday at 21:30 UTC, or manually | Update market and labour data, resolve pending outcomes, retrain on new decisions and check for missing historical summaries |
 | [Live forecast](.github/workflows/live-forecast.yml) | Daily at 22:30 UTC, or manually | Check the meeting calendar and record forecasts due that day |
 
-The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. After retraining, the refresh workflow installs the optional benchmark dependencies and regenerates the Models report before testing and committing. A failed benchmark stops publication. The frontend reads the report at build time, so the new scores appear after the next frontend deployment.
+The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. After retraining, the refresh workflow installs the optional benchmark dependencies, trains both CatBoost models from the same snapshots and regenerates the Models report before testing and committing. The live runner installs the optional `challenger` extra and reads the two tracked files under `models/challengers/`. If CatBoost is unavailable, the production forecast can still be recorded. A failed benchmark stops publication. The frontend reads the report at build time, so the new scores appear after the next frontend deployment.
 
 To run a local data refresh, use `python -m mortgage_rate_watch.pipeline.refresh`. It downloads public data and can rewrite local CSV files and model artifacts. With a configured Groq key, missing historical summaries may consume API quota. This command alone does not publish changes.
 
 ## Roadmap
 
-- Compare a second model alongside live forecasts on identical meeting dates.
+- Display the paired live comparison on the Models page.
 - Evaluate probability calibration and the effect of class weighting.
 
 ---

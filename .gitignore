@@ -40,5 +40,7 @@ models/*.joblib
 # Historical RBA decision statements used by the historical analysis API
 !data/processed/rba_decision_statements.csv
 
-# Local shadow models
-models/challengers/
+# Publish only the two verified CatBoost artifacts used by the live runner.
+models/challengers/*
+!models/challengers/catboost_h1.cbm
+!models/challengers/catboost_h7.cbm
