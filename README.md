@@ -1,39 +1,18 @@
 # RBA Mortgage Rate Watch
 
-End-to-end machine learning application for forecasting Reserve Bank of Australia cash-rate decisions using point-in-time market and labour data, with walk-forward evaluation, containerised deployment, and mortgage repayment impact modelling.
+Will the Reserve Bank of Australia cut, hold or raise the cash rate? Two logistic regression models forecast the decision **seven days and one day before each meeting**. A separate mortgage calculator estimates how a rate change could affect monthly repayments.
 
-> **Status:** Active development  
-> **Current model:** v0.5  
-> **Supported forecast horizons:** T-1 and T-7 days before an RBA decision
+[Local setup](#installation) · [Model comparison](#model-evaluation) · [Automation](#automation)
 
----
+## Dashboard
 
-## Overview
+| Page | What you can explore |
+| --- | --- |
+| Overview (`/`) | Current cash rate, next meeting, forecast schedule and three recent decisions |
+| History (`/history`) | RBA statements by year, AI summaries and the track record of forecasts recorded before meetings |
+| Models (`/benchmarks`) | Five approaches, two forecast horizons, classification metrics and confusion matrices |
 
-RBA Mortgage Rate Watch forecasts upcoming Reserve Bank of Australia cash-rate decisions:
-
-- `CUT`
-- `HOLD`
-- `HIKE`
-
-The project focuses on two practical questions:
-
-1. **What is the model's outlook for an upcoming RBA decision?**
-2. **What could a rate move mean for an Australian household mortgage repayment?**
-
-The project is designed as an end-to-end ML system rather than a standalone modelling notebook.
-
-It includes:
-
-- point-in-time-safe data ingestion
-- feature engineering
-- historical forecast snapshots
-- walk-forward model evaluation
-- fixed forecast horizons
-- reusable prediction services
-- mortgage repayment modelling
-- automated tests
-- containerised deployment
+The production model is **v0.5**. It uses market and labour data to estimate probabilities for CUT, HOLD and HIKE. Groq generates commentary from saved model evidence and separately summarises official RBA statements. The language model has no role in selecting the prediction.
 
 ---
 
@@ -59,40 +38,24 @@ The aim is to make historical model evaluation resemble the conditions under whi
 
 ## Architecture
 
-```text
-RBA / ABS / market data
-        ↓
-data ingestion
-        ↓
-point-in-time feature engineering
-        ↓
-historical forecast snapshots
-        ↓
-expanding-window walk-forward evaluation
-        ↓
-T-1 and T-7 models
-        ↓
-model artifacts
-        ↓
-prediction service
-        ↓
-mortgage impact calculator
-        ↓
-containerised application
+```mermaid
+flowchart TD
+  RBA[RBA rates and decisions] --> F[Point-in-time features]
+  ABS[ABS labour releases] --> F
+  F --> M[Logistic regression models]
+  M --> L[Recorded live forecasts]
+  RBA -->|Resolve outcomes| L
+  RBA --> API[FastAPI]
+  L --> API
+  S[Official decision statements] --> H[Historical summaries]
+  H --> API
+  API --> UI[Next.js dashboard]
+  F --> B[Walk-forward benchmark]
+  B --> J[Static JSON report]
+  J --> UI
 ```
 
----
-
-## Tech Stack
-
-- Python 3.11
-- pandas
-- NumPy
-- scikit-learn
-- joblib
-- pytest
-- Docker
-- Jupyter
+The Python backend uses pandas, NumPy, scikit-learn and joblib. The frontend uses Next.js, React, TypeScript and Tailwind CSS. Docker packages the API with its data and models.
 
 ---
 
@@ -165,26 +128,32 @@ Longer horizons such as T-14 and T-30 were evaluated during development but are 
 
 ## Model Evaluation
 
-Performance is evaluated using expanding-window walk-forward testing from 2018 onward.
+The [benchmark report](frontend/src/app/benchmarks/report.json) covers **91 decisions per horizon** from 2018 through 8 December 2026. Each year, the benchmark fits each model on all earlier years, then predicts that year's decisions. Scores pool the held-out meetings. The live track record is calculated separately.
 
-Latest results:
+| Model | 1 day accuracy | 1 day balanced accuracy | 7 days accuracy | 7 days balanced accuracy |
+| --- | ---: | ---: | ---: | ---: |
+| Always HOLD | 70.3% | 33.3% | 70.3% | 33.3% |
+| Logistic regression | 62.6% | 73.3% | 54.9% | 69.6% |
+| Random forest | 68.1% | 66.0% | 58.2% | 65.3% |
+| XGBoost | 76.9% | 64.4% | 62.6% | 58.9% |
+| CatBoost | 79.1% | 67.2% | 67.0% | 61.0% |
 
-| Horizon | Accuracy | Balanced Accuracy | CUT Recall | HOLD Recall | HIKE Recall |
-| ------- | -------: | ----------------: | ---------: | ----------: | ----------: |
-| T-1     |    0.607 |             0.708 |      0.778 |       0.524 |       0.824 |
-| T-7     |    0.528 |             0.671 |      0.778 |       0.413 |       0.824 |
-| T-14    |    0.337 |             0.521 |      0.667 |       0.190 |       0.706 |
-| T-30    |    0.371 |             0.583 |      0.778 |       0.206 |       0.765 |
+**Why keep logistic regression?** At one day, it caught 23 of 27 rate changes but raised 30 false alarms across 64 holds. CatBoost caught 14 changes and raised six false alarms. CatBoost led on overall accuracy, while logistic regression led on balanced accuracy, which weights each outcome equally. At seven days, always predicting HOLD had the highest overall accuracy.
 
-The production system currently exposes only T-1 and T-7.
+These results compare specific configurations. Logistic regression and random forest used balanced class weights. XGBoost and CatBoost used equal weights per observation. With only nine cuts in the test period, a single additional correct cut would shift CUT recall by over 11 percentage points.
 
-### Interpretation
+### Reproduce the benchmark
 
-The current model is relatively sensitive to historical rate-change conditions.
+Run from the repository root after [installation](#installation). Use RBA decision dates and outcomes from the same refresh. The date ingestion step requires network access. If newer meetings have occurred, refresh the inputs together before rebuilding snapshots.
 
-It performs better at identifying historical CUT and HIKE events than HOLD events, while producing additional false rate-change signals during some HOLD periods.
+```bash
+python -m pip install -e '.[benchmark]'
+python -m mortgage_rate_watch.ingestion.rba_decision_dates
+python -m mortgage_rate_watch.features.build_forecast_snapshots
+python -m mortgage_rate_watch.modeling.benchmark > report.tmp && mv report.tmp frontend/src/app/benchmarks/report.json
+```
 
-This trade-off is visible in the lower HOLD recall.
+The [benchmark](src/mortgage_rate_watch/modeling/benchmark.py) leaves production models unchanged. Commit the generated report and rebuild the frontend to publish new results. Update the table above when the evaluation period changes.
 
 ---
 
@@ -229,70 +198,23 @@ This better reflects the sequential nature of financial forecasting.
 
 ## Project Structure
 
-```text
-rba-mortgage-rate-watch/
-│
-├── data/
-│   ├── raw/
-│   └── processed/
-│
-├── models/
-│   ├── rate_direction_v05_h1.joblib
-│   └── rate_direction_v05_h7.joblib
-│
-├── notebooks/
-│   ├── 01_rba_decisions.ipynb
-│   ├── 02_model_v01.ipynb
-│   ├── 04_model_v03.ipynb
-│   └── 05_model_v04_market.ipynb
-│
-├── src/
-│   └── mortgage_rate_watch/
-│       ├── api/
-│       │   └── app.py
-│       │
-│       ├── features/
-│       │   ├── build_dataset.py
-│       │   └── build_forecast_snapshots.py
-│       │
-│       ├── ingestion/
-│       │   ├── abs_cpi.py
-│       │   ├── abs_cpi_release.py
-│       │   ├── abs_labour_force.py
-│       │   ├── rba.py
-│       │   ├── rba_decision_dates.py
-│       │   └── rba_market_rates.py
-│       │
-│       ├── modeling/
-│       │   ├── evaluate.py
-│       │   ├── evaluate_horizons.py
-│       │   ├── predict.py
-│       │   ├── train.py
-│       │   └── train_horizons.py
-│       │
-│       ├── mortgage/
-│       │   └── calculator.py
-│       │
-│       ├── tests/
-│       │   ├── test_api.py
-│       │   └── test_mortgage.py
-│       │
-│       └── config.py
-│
-├── Dockerfile
-├── pyproject.toml
-└── README.md
-```
+| Directory | Responsibility |
+| --- | --- |
+| [Backend](src/mortgage_rate_watch) | Ingestion, feature engineering, training, live forecasts, historical analysis and API |
+| [Frontend](frontend/src/app) | Overview, History and Models pages |
+| [Data](data) | Economic releases, meeting schedule, saved forecasts and historical summaries |
+| [Models](models) | Trained joblib artifacts for each live horizon |
+| [Workflows](.github/workflows) | CI, scheduled refresh and forecast recording |
 
 ---
 
 ## Installation
 
-Clone the repository:
+Use Python 3.11 and Node.js with npm. Clone the repository with Git.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/rba-mortgage-rate-watch.git
-cd rba-mortgage-rate-watch
+git clone https://github.com/gaz22/rba-rate-watch.git
+cd rba-rate-watch
 ```
 
 Create a virtual environment:
@@ -328,23 +250,23 @@ Current tests cover:
 
 ## Running Locally
 
-Start the application:
+Start the API from the repository root. The committed data and models support local browsing without a Groq API key.
 
 ```bash
 python -m uvicorn mortgage_rate_watch.api.app:app --reload
 ```
 
-The service will be available at:
+Open the [API documentation](http://127.0.0.1:8000/docs) or check [data freshness](http://127.0.0.1:8000/data-status).
 
-```text
-http://127.0.0.1:8000
+In a second terminal, start the frontend from the repository root.
+
+```bash
+cd frontend
+npm ci
+RBA_API_URL=http://127.0.0.1:8000 npm run dev
 ```
 
-Interactive API documentation is available at:
-
-```text
-http://127.0.0.1:8000/docs
-```
+Open [Overview](http://localhost:3000), [History](http://localhost:3000/history) or [Models](http://localhost:3000/benchmarks).
 
 ---
 
@@ -560,80 +482,25 @@ Future versions will model these more realistically.
 
 ### Data Freshness
 
-The current deployment bundles processed data and trained model artifacts with the application.
+The API flags market observations older than seven days or labour releases older than 45 days. The API image bundles the processed files and model artifacts, so a failed deployment can leave the hosted API serving an earlier snapshot.
 
-Automated ingestion and independent model/data storage are planned.
+## Automation
 
----
+| GitHub Actions workflow | Trigger | Behaviour |
+| --- | --- | --- |
+| [CI](.github/workflows/ci.yml) | Pull requests and pushes to main | Run Python tests and build the Docker image |
+| [Refresh](.github/workflows/refresh.yml) | Sunday–Thursday at 21:30 UTC, or manually | Update market and labour data, resolve pending outcomes, retrain on new decisions and check for missing historical summaries |
+| [Live forecast](.github/workflows/live-forecast.yml) | Daily at 22:30 UTC, or manually | Check the meeting calendar and record forecasts due that day |
+
+The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. The frontend benchmark report is regenerated manually.
+
+To run a local data refresh, use `python -m mortgage_rate_watch.pipeline.refresh`. It downloads public data and can rewrite local CSV files and model artifacts. With a configured Groq key, missing historical summaries may consume API quota. This command alone does not publish changes.
 
 ## Roadmap
 
-### Completed
-
-- [x] RBA decision ingestion
-- [x] ABS labour-force ingestion
-- [x] RBA market-rate ingestion
-- [x] point-in-time feature engineering
-- [x] historical forecast snapshots
-- [x] expanding-window walk-forward evaluation
-- [x] T-1 forecasting model
-- [x] T-7 forecasting model
-- [x] prediction service
-- [x] mortgage repayment calculator
-- [x] automated tests
-- [x] Docker containerisation
-
-### Next
-
-- [ ] public deployment
-- [ ] data-status endpoint
-- [ ] data freshness validation
-- [ ] automated data ingestion
-- [ ] CI/CD
-- [ ] persist genuine live forecasts
-- [ ] T-7 → T-1 probability movement
-- [ ] mortgage profile support
-- [ ] offset-account modelling
-- [ ] ±25 bp / ±50 bp scenario explorer
-- [ ] frontend dashboard
-- [ ] forecast alerts
-- [ ] AWS deployment
-- [ ] cloud model and data artifact storage
-
----
-
-## Planned Production Architecture
-
-The first public version uses a containerised application.
-
-The longer-term architecture is expected to evolve toward:
-
-```text
-GitHub
-  ↓
-CI/CD
-  ↓
-Docker image
-  ↓
-AWS ECR
-  ↓
-ECS / Fargate
-  ↓
-application service
-  ↓
-S3 / database
-  ├── processed data
-  ├── model artifacts
-  └── forecast history
-
-EventBridge
-  ↓
-scheduled ingestion / refresh
-
-CloudWatch
-  ↓
-logging and monitoring
-```
+- Automate benchmark regeneration after retraining.
+- Compare a second model alongside live forecasts on identical meeting dates.
+- Evaluate probability calibration and the effect of class weighting.
 
 ---
 
