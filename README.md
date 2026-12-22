@@ -16,7 +16,7 @@ Will the Reserve Bank of Australia cut, hold or raise the cash rate? Two logisti
 
 Logistic regression remains the production model. On each scheduled forecast date, CatBoost uses the same six saved inputs and writes its prediction to a separate `data/forecasts/challenger_forecasts.csv` log. The file first appears after a successful shadow prediction. Earlier meetings are never backfilled.
 
-`GET /forecast-comparison` pairs predictions by meeting and horizon and checks the production recording timestamp. Pending pairs count towards coverage. Only resolved pairs count towards accuracy. The Models page separates the historical backtest at `/benchmarks` from live scores and paired predictions at `/benchmarks/live`.
+`GET /forecast-comparison` pairs predictions by meeting and horizon and checks the production recording timestamp. Pending pairs count towards coverage. Only resolved pairs count towards accuracy. Models has three tabs for historical backtests (`/benchmarks`), paired live scores (`/benchmarks/live`) and feature importance (`/benchmarks/explainability`). Expand prediction history to review individual pairs.
 
 The production model is **v0.5**. It uses market and labour data to estimate probabilities for CUT, HOLD and HIKE. Groq generates commentary from saved model evidence and separately summarises official RBA statements. The language model has no role in selecting the prediction.
 
@@ -148,6 +148,15 @@ The December 2026 snapshot of the [benchmark report](frontend/src/app/benchmarks
 
 These results compare specific configurations. Logistic regression and random forest used balanced class weights. XGBoost and CatBoost used equal weights per observation. With only nine cuts in the test period, a single additional correct cut would shift CUT recall by over 11 percentage points.
 
+### Explainability
+
+Open [Models → Explainability](http://localhost:3000/benchmarks/explainability) to select a forecast horizon and meeting or filter to disagreements. The page uses the annual models fitted inside the benchmark, so a meeting is always explained by a model trained on earlier years.
+
+- **Global importance** averages absolute CatBoost SHAP values across all held-out meetings and all three classes. It excludes the baseline.
+- **Meeting contributions** subtract the alternative class score from the CatBoost winner’s score for each input. When the models disagree, the alternative is logistic regression’s prediction. Otherwise it is CatBoost’s runner-up.
+- **Logistic regression** uses the same pair of outcomes with standardised inputs multiplied by the fitted coefficients. The intercept supplies the baseline.
+- Each model’s baseline plus its six contributions reconstructs its raw score difference before rounding. The page summarises the largest input effects directly. They explain predictions, not causal effects or the RBA’s reasoning.
+
 ### Reproduce the benchmark
 
 Run from the repository root after [installation](#installation). Use RBA decision dates and outcomes from the same refresh. The date ingestion step requires network access. If newer meetings have occurred, refresh the inputs together before rebuilding snapshots.
@@ -156,10 +165,12 @@ Run from the repository root after [installation](#installation). Use RBA decisi
 python -m pip install -e '.[benchmark]'
 python -m mortgage_rate_watch.ingestion.rba_decision_dates
 python -m mortgage_rate_watch.features.build_forecast_snapshots
-python -m mortgage_rate_watch.modeling.benchmark > report.tmp && mv report.tmp frontend/src/app/benchmarks/report.json
+reports=frontend/src/app/benchmarks
+python -m mortgage_rate_watch.modeling.benchmark --explanations explanations.tmp > report.tmp && \
+  mv explanations.tmp "$reports/explanations.json" && mv report.tmp "$reports/report.json"
 ```
 
-The [benchmark](src/mortgage_rate_watch/modeling/benchmark.py) leaves production models unchanged. Commit the generated report and rebuild the frontend to publish new results. Update the table above when the evaluation period changes.
+The [benchmark](src/mortgage_rate_watch/modeling/benchmark.py) leaves production models unchanged. Commit both generated reports and rebuild the frontend to publish new results. Update the table above when the evaluation period changes.
 
 ---
 
@@ -498,7 +509,7 @@ The API flags market observations older than seven days or labour releases older
 | [Refresh](.github/workflows/refresh.yml) | Sunday–Thursday at 21:30 UTC, or manually | Update market and labour data, resolve pending outcomes, retrain on new decisions and check for missing historical summaries |
 | [Live forecast](.github/workflows/live-forecast.yml) | Daily at 22:30 UTC, or manually | Check the meeting calendar and record forecasts due that day |
 
-The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. After retraining, the refresh workflow installs the optional benchmark dependencies, trains both CatBoost models from the same snapshots and regenerates the Models report before testing and committing. The live runner installs the optional `challenger` extra and reads the two tracked files under `models/challengers/`. If CatBoost is unavailable, the production forecast can still be recorded. A failed benchmark stops publication. The frontend reads the report at build time, so the new scores appear after the next frontend deployment.
+The scheduled workflows share a concurrency group. After tests pass, each commits changed runtime files to main and triggers the Render deployment hook if there are changes. Configure `RENDER_DEPLOY_HOOK_URL` for deployment and `GROQ_API_KEY` for AI commentary in GitHub Actions secrets. After retraining, the refresh workflow installs the optional benchmark dependencies, trains both CatBoost models from the same snapshots and regenerates both Models reports before testing and committing. The live runner installs the optional `challenger` extra and reads the two tracked files under `models/challengers/`. If CatBoost is unavailable, the production forecast can still be recorded. A failed benchmark stops publication. The frontend reads the report at build time, so the new scores appear after the next frontend deployment.
 
 To run a local data refresh, use `python -m mortgage_rate_watch.pipeline.refresh`. It downloads public data and can rewrite local CSV files and model artifacts. With a configured Groq key, missing historical summaries may consume API quota. This command alone does not publish changes.
 

@@ -60,7 +60,9 @@ jobs:
           python -m pip install -e '.[benchmark]'
           python -m mortgage_rate_watch.modeling.challenger
           report=frontend/src/app/benchmarks/report.json
-          python -m mortgage_rate_watch.modeling.benchmark > "$report.tmp"
+          explanations=frontend/src/app/benchmarks/explanations.json
+          python -m mortgage_rate_watch.modeling.benchmark --explanations "$explanations.tmp" > "$report.tmp"
+          mv "$explanations.tmp" "$explanations"
           mv "$report.tmp" "$report"
 
       - name: Run tests
@@ -74,6 +76,7 @@ jobs:
       - name: Stage runtime artifacts
         run: |
           git add \
+            frontend/src/app/benchmarks/explanations.json \
             frontend/src/app/benchmarks/report.json \
             data/processed/rba_decisions.csv \
             data/processed/rba_decision_statements.csv \

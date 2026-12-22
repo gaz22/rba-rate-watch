@@ -6,7 +6,7 @@ export const metadata = { title: "Models | RBA Rate Watch" };
 export default function Benchmarks() {
   return (
     <>
-      <ComparisonHeader />
+      <ComparisonHeader active="/benchmarks" />
       <ModelComparison />
     </>
   );
