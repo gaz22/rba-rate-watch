@@ -1,4 +1,5 @@
 import re
+import time
 from urllib.parse import urljoin
 
 import pandas as pd
@@ -6,7 +7,6 @@ import requests
 from bs4 import BeautifulSoup
 
 from mortgage_rate_watch.config import PROCESSED_DATA_DIR
-
 
 ABS_LABOUR_FORCE_URL = (
     "https://www.abs.gov.au/statistics/labour/"
@@ -141,17 +141,28 @@ def extract_unemployment_rate(text: str):
     return None
 
 
+def is_transient(error: requests.RequestException) -> bool:
+    if isinstance(error, requests.HTTPError):
+        return error.response is not None and error.response.status_code in {
+            408, 429, 500, 502, 503, 504
+        }
+    return isinstance(error, (requests.Timeout, requests.ConnectionError)) and not isinstance(
+        error, requests.exceptions.SSLError
+    )
+
+
 def fetch_page(url: str) -> requests.Response:
-    retries = 2
-    while True:
+    for attempt in range(3):
         try:
             response = requests.get(url, headers=HEADERS, timeout=30)
             response.raise_for_status()
             return response
-        except (requests.Timeout, requests.ConnectionError):
-            if not retries:
+        except requests.RequestException as error:
+            if not is_transient(error) or attempt == 2:
                 raise
-            retries -= 1
+            delay = 2**attempt
+            print(f"ABS request failed ({error}). Retrying in {delay}s.", flush=True)
+            time.sleep(delay)
 
 
 def fetch_release_links() -> pd.DataFrame:
@@ -195,6 +206,8 @@ def fetch_release_links() -> pd.DataFrame:
             }
         )
 
+    if not releases:
+        raise ValueError("No dated Labour Force releases found on the ABS index.")
     df = pd.DataFrame(releases)
 
     return (
@@ -227,8 +240,9 @@ def parse_release_page(url: str):
     }
 
 
-def build_labour_force_data() -> pd.DataFrame:
-    releases = fetch_release_links()
+def build_labour_force_data(releases: pd.DataFrame | None = None) -> pd.DataFrame:
+    if releases is None:
+        releases = fetch_release_links()
 
     print(
         f"Found {len(releases)} Labour Force releases."
@@ -318,8 +332,26 @@ def save(df: pd.DataFrame) -> None:
     print(OUTPUT_PATH)
 
 
-if __name__ == "__main__":
-    labour = build_labour_force_data()
+def refresh() -> None:
+    try:
+        releases = fetch_release_links()
+    except requests.RequestException as error:
+        if not is_transient(error) or not OUTPUT_PATH.exists():
+            raise
+        history = pd.read_csv(OUTPUT_PATH, parse_dates=["reference_period_end", "release_date"])
+        validate(history)
+        today = pd.Timestamp.now(tz="Australia/Sydney").tz_localize(None).normalize()
+        # Only a completed month can have a published Labour Force result.
+        latest = today.replace(day=1) - pd.Timedelta(days=1)
+        if history["reference_period_end"].max() != latest or history["release_date"].max() > today:
+            raise
+        print(
+            f"::warning::ABS index unavailable ({error}). Keeping validated Labour Force "
+            f"data through {latest.date()} without rewriting the file."
+        )
+        return
+
+    labour = build_labour_force_data(releases)
 
     validate(labour)
 
@@ -327,3 +359,7 @@ if __name__ == "__main__":
     print(labour.tail(12))
 
     save(labour)
+
+
+if __name__ == "__main__":
+    refresh()
